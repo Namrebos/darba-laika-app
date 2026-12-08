@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { Building2, Check, Copy, Eye, ImagePlus, KeyRound, Link2, Link2Off, Lock, LockOpen, Mail, MessageCircle, Pencil, Plus, RefreshCw, Share2, Trash2, UserRound, X } from "lucide-react";
+import { Building2, Check, Handshake, Copy, Eye, ImagePlus, KeyRound, Link2, Link2Off, Lock, LockOpen, Mail, MessageCircle, Pencil, Plus, RefreshCw, Share2, Trash2, UserRound, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AddressField from "@/app/components/AddressField";
@@ -9,6 +9,20 @@ import HatGlassesIcon from "@/app/components/HatGlassesIcon";
 import { supabase } from "@/lib/supabaseClient";
 import { isValidInternationalPhone, normalizeInternationalPhoneInput } from "@/lib/phoneInput";
 import { shortPartnerName } from "@/lib/partnerName";
+
+// Lucide "user-round-key" ikona (instalētajā lucide-react versijā tās vēl nav)
+function UserRoundKeyIcon({ size = 24 }: { size?: number }) {
+  return (
+    <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M19 11v6" />
+      <path d="M19 13h2" />
+      <path d="M2 21a8 8 0 0 1 12.868-6.349" />
+      <circle cx="10" cy="8" r="5" />
+      <circle cx="19" cy="19" r="2" />
+    </svg>
+  );
+}
+
 
 const LocationPicker = dynamic(() => import("@/app/components/LocationPicker"), { ssr: false });
 
@@ -479,7 +493,7 @@ export default function PartnersPage() {
       <div className="flex items-start justify-between gap-3">
         <div><h1 className="text-2xl font-bold">Partneri</h1><p className="mt-1 text-sm text-zinc-500">Pārvaldi klientus, kontaktus, rekvizītus un lokācijas.</p></div>
         {!formOpen && <div className="flex shrink-0 flex-wrap justify-end gap-2">
-          {isAdmin && <button type="button" onClick={() => void copyPortalLoginLink()} className="flex items-center gap-2 rounded-lg border border-violet-300 px-3 py-2 font-semibold text-violet-700 dark:border-violet-700 dark:text-violet-300" title="Nokopēt partnera portāla login saiti"><KeyRound size={18} /> Partnera login</button>}
+          {isAdmin && <button type="button" onClick={() => void copyPortalLoginLink()} className="flex items-center gap-2 rounded-lg border border-violet-300 px-3 py-2 font-semibold text-violet-700 dark:border-violet-700 dark:text-violet-300" title="Nokopēt partnera login saiti" aria-label="Nokopēt partnera login saiti"><Handshake size={18} /><UserRoundKeyIcon size={18} /></button>}
           <button type="button" onClick={() => clearForm(false)} className="flex items-center gap-2 rounded-lg bg-green-600 px-3 py-2 font-semibold text-white"><Plus size={18} /> Pievienot jaunu</button>
         </div>}
       </div>
