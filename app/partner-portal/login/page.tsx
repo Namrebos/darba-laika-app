@@ -75,6 +75,8 @@ export default function PartnerLoginPage() {
 
   return (
     <form onSubmit={submit} className="w-full max-w-sm space-y-4 rounded-2xl border border-slate-200 bg-white p-6 text-slate-950 shadow-xl">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/ab-buss-logo.png" alt="AB Buss" width={600} height={276} className="mx-auto h-auto w-48" />
       <div>
         <h1 className="text-2xl font-bold">{mode === "login" ? "Partnera portāls" : "Atjaunot paroli"}</h1>
         <p className="mt-1 text-sm text-slate-500">{mode === "login" ? "Pieslēdzies, lai redzētu savus pieteikumus." : "Ievadi partnera konta e-pastu."}</p>
