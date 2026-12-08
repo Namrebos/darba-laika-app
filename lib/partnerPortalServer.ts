@@ -9,6 +9,8 @@ export async function getPartnerPortalSession(request: NextRequest) {
 
   const { data: auth } = await client.auth.getUser(accessToken);
   if (!auth.user?.email_confirmed_at) return null;
+  const bannedUntil = (auth.user as { banned_until?: string }).banned_until;
+  if (bannedUntil && new Date(bannedUntil).getTime() > Date.now()) return null;
 
   const { data: account } = await client
     .from("partner_portal_accounts")

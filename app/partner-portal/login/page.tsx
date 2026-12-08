@@ -45,9 +45,12 @@ export default function PartnerLoginPage() {
     const { data, error: loginError } = await supabase.auth.signInWithPassword({ email, password });
     if (loginError || !data.session) {
       setLoading(false);
-      setError(loginError?.message.toLowerCase().includes("not confirmed")
+      const loginMessage = loginError?.message.toLowerCase() || "";
+      setError(loginMessage.includes("not confirmed")
         ? "Vispirms apstiprini e-pastu, atverot saņemto apstiprinājuma saiti."
-        : "E-pasts vai parole nav pareiza.");
+        : loginMessage.includes("banned")
+          ? "Šis partnera konts ir slēgts. Sazinies ar AB Buss."
+          : "E-pasts vai parole nav pareiza.");
       return;
     }
     if (!data.user.email_confirmed_at) {
