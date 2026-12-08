@@ -19,11 +19,19 @@ export async function getPartnerPortalSession(request: NextRequest) {
     .maybeSingle();
   if (!account) return null;
 
+  const { data: partner } = await client
+    .from("partners")
+    .select("portal_history_from")
+    .eq("id", Number(account.partner_id))
+    .maybeSingle();
+
   return {
     client,
     userId: auth.user.id,
     email: auth.user.email || "",
     partnerId: Number(account.partner_id),
+    // Pēc portāla konta dzēšanas jaunais portāls neredz agrākos pieteikumus.
+    historyFrom: (partner?.portal_history_from as string | null | undefined) || null,
   };
 }
 

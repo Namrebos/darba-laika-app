@@ -84,6 +84,11 @@ export async function POST(request: NextRequest) {
     const { error: deleteError } = await auth.client.auth.admin.deleteUser(accountUserId);
     if (deleteError) return NextResponse.json({ error: "Kontu neizdevās dzēst." }, { status: 500 });
     await auth.client.from("partner_portal_accounts").delete().eq("partner_id", partnerId);
+    // Jauns konts šim partnerim redzēs tikai pieteikumus, kas izveidoti pēc šī brīža.
+    await auth.client
+      .from("partners")
+      .update({ portal_history_from: new Date().toISOString() })
+      .eq("id", partnerId);
     await auth.client
       .from("partner_portal_invitations")
       .update({ active: false, updated_at: new Date().toISOString() })
