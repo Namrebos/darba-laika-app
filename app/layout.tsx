@@ -18,6 +18,7 @@ import "./globals.css";
 import ServiceWorkerRegister from "@/app/components/ServiceWorkerRegister";
 import AppBadgeSync from "@/app/components/AppBadgeSync";
 import OfflineStatus from "@/app/components/OfflineStatus";
+import HeaderClock from "@/app/components/HeaderClock";
 import { getCachedAccess, saveCachedAccess } from "@/lib/offlineStore";
 import {
   hasSectionAccess,
@@ -43,7 +44,6 @@ export default function RootLayout({
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [secondaryNavOpen, setSecondaryNavOpen] = useState(false);
   const [theme, setTheme] = useState<"light" | "dark" | "system">("system");
-  const [currentTime, setCurrentTime] = useState<Date | null>(null);
   const [role, setRole] = useState<AppRole | null>(null);
   const [permissions, setPermissions] = useState<SectionPermissions>({
     can_access_workday: false,
@@ -187,12 +187,6 @@ export default function RootLayout({
 
     checkAccess();
   }, [isAuthPage, pathname, router]);
-
-  useEffect(() => {
-    setCurrentTime(new Date());
-    const interval = setInterval(() => setCurrentTime(new Date()), 1000);
-    return () => clearInterval(interval);
-  }, []);
 
   useEffect(() => {
     const handleUpdateStatus = (event: Event) => {
@@ -487,21 +481,7 @@ export default function RootLayout({
                 <Menu size={28} />
               </button>
 
-              <div className="flex-1 text-center">
-                <div className="text-xl font-bold">
-                  {currentTime
-                    ? currentTime.toLocaleDateString("lv-LV")
-                    : "\u00a0"}
-                </div>
-                <div className="text-2xl text-gray-500 dark:text-gray-400">
-                  {currentTime
-                    ? currentTime.toLocaleTimeString("lv-LV", {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })
-                    : "\u00a0"}
-                </div>
-              </div>
+              <HeaderClock />
 
               <div className="w-7" />
             </header>
