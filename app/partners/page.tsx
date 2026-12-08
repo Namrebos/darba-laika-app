@@ -479,7 +479,7 @@ export default function PartnersPage() {
       <div className="flex items-start justify-between gap-3">
         <div><h1 className="text-2xl font-bold">Partneri</h1><p className="mt-1 text-sm text-zinc-500">Pārvaldi klientus, kontaktus, rekvizītus un lokācijas.</p></div>
         {!formOpen && <div className="flex shrink-0 flex-wrap justify-end gap-2">
-          {isAdmin && <button type="button" onClick={() => void copyPortalLoginLink()} className="flex items-center gap-2 rounded-lg border border-violet-300 px-3 py-2 font-semibold text-violet-700 dark:border-violet-700 dark:text-violet-300" title="Nokopēt partnera portāla login saiti"><KeyRound size={18} /> Partnera login saite</button>}
+          {isAdmin && <button type="button" onClick={() => void copyPortalLoginLink()} className="flex items-center gap-2 rounded-lg border border-violet-300 px-3 py-2 font-semibold text-violet-700 dark:border-violet-700 dark:text-violet-300" title="Nokopēt partnera portāla login saiti"><KeyRound size={18} /> Partnera login</button>}
           <button type="button" onClick={() => clearForm(false)} className="flex items-center gap-2 rounded-lg bg-green-600 px-3 py-2 font-semibold text-white"><Plus size={18} /> Pievienot jaunu</button>
         </div>}
       </div>
