@@ -228,19 +228,20 @@ export default function WorkdayPage() {
       return;
     }
 
-    const { data: images } = await supabase
-      .from("task_images")
-      .select("*")
-      .eq("user_id", userId);
-
     const taskLogIds = logs.map((log: any) => log.id);
-    const { data: linkedPlannedTasks } =
-      taskLogIds.length > 0
-        ? await supabase
-            .from("planned_tasks")
-            .select("id, task_log_id, transport_request_id")
-            .in("task_log_id", taskLogIds)
-        : { data: [] };
+
+    // Ielādējam tikai šīs darbadienas uzdevumu bildes un abus pieprasījumus vienlaikus.
+    const [{ data: images }, { data: linkedPlannedTasks }] = await Promise.all([
+      supabase
+        .from("task_images")
+        .select("task_log_id, url")
+        .eq("user_id", userId)
+        .in("task_log_id", taskLogIds),
+      supabase
+        .from("planned_tasks")
+        .select("id, task_log_id, transport_request_id")
+        .in("task_log_id", taskLogIds),
+    ]);
 
     const restoredTasks: Task[] = logs.map((log: any) => {
       const uploaded =

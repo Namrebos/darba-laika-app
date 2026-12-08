@@ -144,6 +144,7 @@ export default function DayModal({
   onClose,
 }: DayModalProps) {
   const [workLog, setWorkLog] = useState<WorkLog | null>(null);
+  const [workSessions, setWorkSessions] = useState<WorkLog[]>([]);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [loading, setLoading] = useState(true);
   const [imagesByTask, setImagesByTask] = useState<Record<number, string[]>>(
@@ -245,6 +246,7 @@ export default function DayModal({
         plannedError,
       });
       setWorkLog(null);
+      setWorkSessions([]);
       setTasks([]);
       setImagesByTask({});
       setTimersByTask({});
@@ -255,7 +257,9 @@ export default function DayModal({
       return;
     }
 
-    const work = ((workLogs || []) as WorkLog[])[0] || null;
+    const sessions = (workLogs || []) as WorkLog[];
+    setWorkSessions(sessions);
+    const work = sessions[0] || null;
     const regularSessionIds = new Set((workLogs || []).map((log) => log.id));
     const taskRows = ((taskLogs || []) as Task[]).filter(
       (task) => task.session_id === null || regularSessionIds.has(task.session_id),
@@ -367,14 +371,19 @@ export default function DayModal({
       setTimelineByTask({});
     }
 
-    const { baseHours, overtimeHours } = work?.end_time
-      ? calculateWorkHours(
-          new Date(work.start_time),
-          new Date(work.end_time),
-          regularWorkStart,
-          regularWorkEnd,
-        )
-      : { baseHours: 0, overtimeHours: 0 };
+    const { baseHours, overtimeHours } = sessions.reduce((total, session) => {
+      if (!session.end_time) return total;
+      const sessionHours = calculateWorkHours(
+        new Date(session.start_time),
+        new Date(session.end_time),
+        regularWorkStart,
+        regularWorkEnd,
+      );
+      return {
+        baseHours: total.baseHours + sessionHours.baseHours,
+        overtimeHours: total.overtimeHours + sessionHours.overtimeHours,
+      };
+    }, { baseHours: 0, overtimeHours: 0 });
 
     setHours({
       baseHours: applyWeekdayLunchDeduction(
@@ -620,6 +629,36 @@ export default function DayModal({
                 {showWorkTime && (
                   <div className="rounded-xl border border-zinc-300 bg-zinc-50 p-4 dark:border-zinc-700 dark:bg-zinc-900">
                     <div className="space-y-2 text-sm">
+                      {workSessions.length > 1 ? (
+                        <ul className="space-y-2">
+                          {workSessions.map((session, index) => {
+                            const start = new Date(session.start_time);
+                            const end = session.end_time ? new Date(session.end_time) : null;
+                            const minutes = end ? Math.floor((end.getTime() - start.getTime()) / 60_000) : 0;
+                            return (
+                              <li key={session.id} className="flex flex-wrap items-center justify-between gap-2">
+                                <span>
+                                  {index + 1}. sesija: {format(start, "HH:mm")} – {end
+                                    ? format(end, format(start, "yyyy-MM-dd") === format(end, "yyyy-MM-dd") ? "HH:mm" : "dd.MM. HH:mm")
+                                    : "Nav noslēgta"}
+                                  {end && ` · ${Math.floor(minutes / 60)} h ${minutes % 60} min`}
+                                </span>
+                                {isAdmin && !editingWorkTime && (
+                                  <button type="button" className="rounded-lg bg-blue-600 px-3 py-2 font-medium text-white hover:bg-blue-700" onClick={() => {
+                                    setWorkLog(session);
+                                    setWorkStart(toDateTimeLocalValue(session.start_time));
+                                    setWorkEnd(session.end_time ? toDateTimeLocalValue(session.end_time) : "");
+                                    setWorkTimeError("");
+                                    setEditingWorkTime(true);
+                                  }}>
+                                    Labot {index + 1}. sesiju
+                                  </button>
+                                )}
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      ) : (
                       <p>
                         <span className="font-medium">Darba laiks:</span>{" "}
                         {workLog
@@ -630,6 +669,7 @@ export default function DayModal({
                             }`
                           : "Nav datu"}
                       </p>
+                      )}
 
                       <p>
                         <span className="font-medium">Pamata:</span>{" "}
@@ -639,7 +679,7 @@ export default function DayModal({
                         {formatHours(hours.overtimeHours)}
                       </p>
 
-                      {isAdmin && !editingWorkTime && (
+                      {isAdmin && !editingWorkTime && workSessions.length < 2 && (
                         <button
                           type="button"
                           onClick={() => {
@@ -655,6 +695,7 @@ export default function DayModal({
 
                     {isAdmin && editingWorkTime && (
                       <div className="mt-4 space-y-3 border-t border-zinc-300 pt-4 dark:border-zinc-700">
+                        {workSessions.length > 1 && <p className="text-sm font-semibold">Labo {workSessions.findIndex((session) => session.id === workLog?.id) + 1}. sesiju</p>}
                         <div className="grid gap-3 sm:grid-cols-2">
                           <label className="space-y-1 text-sm font-medium">
                             <span>Sākuma datums un laiks</span>
