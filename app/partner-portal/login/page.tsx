@@ -21,7 +21,7 @@ export default function PartnerLoginPage() {
       window.history.replaceState({}, "", "/partner-portal/login");
     } else if (params.get("verified") === "1") {
       const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
-      if (hash.get("error") || hash.get("error_code")) setError("Apstiprinājuma saite nav derīga vai tai beidzies termiņš. Sazinies ar AB Buss, lai saņemtu jaunu.");
+      if (hash.get("error") || hash.get("error_code")) setError("Šī apstiprinājuma saite jau ir izmantota vai tai beidzies termiņš. Ja e-pastu jau apstiprināji, vienkārši ienāc ar savu e-pastu un paroli.");
       else setMessage("E-pasts apstiprināts. Tagad vari pieslēgties.");
       window.history.replaceState({}, "", "/partner-portal/login");
     }

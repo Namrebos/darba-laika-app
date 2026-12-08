@@ -59,6 +59,8 @@ export default function PartnerResetPasswordPage() {
   return (
     <main className="flex min-h-screen items-center justify-center bg-slate-100 p-4 text-slate-950">
       <form onSubmit={savePassword} className="w-full max-w-sm space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-xl">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/ab-buss-logo.png" alt="AB Buss" width={600} height={276} className="mx-auto h-auto w-48" />
         <div>
           <h1 className="text-2xl font-bold">Izveidot jaunu paroli</h1>
           <p className="mt-1 text-sm text-slate-500">Vismaz 10 zīmes, viens lielais burts, viens mazais burts un viens cipars.</p>

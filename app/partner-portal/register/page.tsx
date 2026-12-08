@@ -36,8 +36,10 @@ function RegisterForm() {
 
   return (
     <form onSubmit={register} className="w-full max-w-sm space-y-4 rounded-2xl border border-slate-200 bg-white p-6 text-slate-950 shadow-xl">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/ab-buss-logo.png" alt="AB Buss" width={600} height={276} className="mx-auto h-auto w-48" />
       <div>
-        <h1 className="text-2xl font-bold">AB-buss partneris</h1>
+        <h1 className="text-2xl font-bold">Partnera reģistrācija</h1>
         <p className="mt-1 text-sm text-slate-500">Izveido partnera kontu</p>
       </div>
       {!token && <p className="text-sm text-red-600">Reģistrācijas saite nav derīga.</p>}
