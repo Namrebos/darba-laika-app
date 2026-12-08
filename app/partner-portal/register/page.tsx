@@ -2,7 +2,7 @@
 
 import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { supabase } from "@/lib/supabaseClient";
+import Link from "next/link";
 
 function RegisterForm() {
   const token = useSearchParams().get("token") || "";
@@ -10,7 +10,7 @@ function RegisterForm() {
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [message, setMessage] = useState("");
+  const [done, setDone] = useState(false);
 
   async function register(event: React.FormEvent) {
     event.preventDefault();
@@ -20,46 +20,18 @@ function RegisterForm() {
     }
     setLoading(true);
     setError("");
-    setMessage("");
-    const validationResponse = await fetch("/api/partner-portal/register", {
+    const response = await fetch("/api/partner-portal/register", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "validate", token }),
+      body: JSON.stringify({ action: "register", token, email: email.trim().toLowerCase(), password }),
     });
-    const validation = (await validationResponse.json()) as { error?: string; displayName?: string };
-    if (!validationResponse.ok) {
-      setLoading(false);
-      setError(validation.error || "Reģistrācijas saite nav derīga.");
-      return;
-    }
-    const { data, error: signUpError } = await supabase.auth.signUp({
-      email: email.trim().toLowerCase(),
-      password,
-      options: {
-        emailRedirectTo: `${window.location.origin}/partner-portal/login?verified=1`,
-        data: { display_name: validation.displayName || "Partneris", account_type: "partner" },
-      },
-    });
-    if (signUpError || !data.user || data.user.identities?.length === 0) {
-      setLoading(false);
-      setError(signUpError?.message.toLowerCase().includes("already") || data.user?.identities?.length === 0
-        ? "Šāds e-pasts jau ir reģistrēts."
-        : "Kontu neizdevās izveidot.");
-      return;
-    }
-    const claimResponse = await fetch("/api/partner-portal/register", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "claim", token, email, userId: data.user.id }),
-    });
-    const claim = (await claimResponse.json()) as { error?: string };
-    await supabase.auth.signOut();
+    const result = (await response.json()) as { error?: string };
     setLoading(false);
-    if (!claimResponse.ok) {
-      setError(claim.error || "Kontu neizdevās piesaistīt partnerim.");
+    if (!response.ok) {
+      setError(result.error || "Kontu neizdevās izveidot.");
       return;
     }
-    setMessage("Konts izveidots. Atver e-pastā saņemto saiti, lai apstiprinātu adresi un varētu ielogoties.");
+    setDone(true);
   }
 
   return (
@@ -74,11 +46,11 @@ function RegisterForm() {
         <input type="password" required minLength={10} value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Parole" className="w-full rounded-xl border border-slate-300 p-3" />
         <p className="text-xs text-slate-500">Vismaz 10 zīmes, viens lielais burts, viens mazais burts un viens cipars.</p>
       </div>
-      <button disabled={loading || !token} className="w-full rounded-xl bg-blue-600 px-4 py-3 font-semibold text-white disabled:opacity-50">
+      <button disabled={loading || !token || done} className="w-full rounded-xl bg-blue-600 px-4 py-3 font-semibold text-white disabled:opacity-50">
         {loading ? "Izveido kontu..." : "Izveidot kontu"}
       </button>
       {error && <p className="text-sm text-red-600">{error}</p>}
-      {message && <p className="rounded-lg bg-green-50 p-3 text-sm text-green-700">{message}</p>}
+      {done && <p className="rounded-lg bg-green-50 p-3 text-sm text-green-700">Konts izveidots. <Link href="/partner-portal/login" className="font-semibold underline">Ienāc portālā</Link> ar savu e-pastu un paroli.</p>}
     </form>
   );
 }
