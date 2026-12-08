@@ -20,7 +20,9 @@ export default function PartnerLoginPage() {
       setMessage("Parole ir nomainīta. Tagad vari pieslēgties ar jauno paroli.");
       window.history.replaceState({}, "", "/partner-portal/login");
     } else if (params.get("verified") === "1") {
-      setMessage("E-pasts apstiprināts. Tagad vari pieslēgties.");
+      const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+      if (hash.get("error") || hash.get("error_code")) setError("Apstiprinājuma saite nav derīga vai tai beidzies termiņš. Sazinies ar AB Buss, lai saņemtu jaunu.");
+      else setMessage("E-pasts apstiprināts. Tagad vari pieslēgties.");
       window.history.replaceState({}, "", "/partner-portal/login");
     }
   }, []);
@@ -45,9 +47,12 @@ export default function PartnerLoginPage() {
     const { data, error: loginError } = await supabase.auth.signInWithPassword({ email, password });
     if (loginError || !data.session) {
       setLoading(false);
-      setError(loginError?.message.toLowerCase().includes("not confirmed")
+      const loginMessage = loginError?.message.toLowerCase() || "";
+      setError(loginMessage.includes("not confirmed")
         ? "Vispirms apstiprini e-pastu, atverot saņemto apstiprinājuma saiti."
-        : "E-pasts vai parole nav pareiza.");
+        : loginMessage.includes("banned")
+          ? "Šis partnera konts ir slēgts. Sazinies ar AB Buss."
+          : "E-pasts vai parole nav pareiza.");
       return;
     }
     if (!data.user.email_confirmed_at) {

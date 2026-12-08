@@ -13,6 +13,17 @@ export async function DELETE(
     return NextResponse.json({ error: "Pieteikums nav atrasts." }, { status: 404 });
   }
 
+  if (auth.historyFrom) {
+    const { data: visible } = await auth.client
+      .from("transport_requests")
+      .select("id")
+      .eq("id", numericId)
+      .eq("partner_id", auth.partnerId)
+      .gte("created_at", auth.historyFrom)
+      .maybeSingle();
+    if (!visible) return NextResponse.json({ error: "Pieteikums nav atrasts." }, { status: 404 });
+  }
+
   const [{ data: images }, { data: linkedTask }] = await Promise.all([
     auth.client
       .from("transport_request_images")

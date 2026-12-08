@@ -17,6 +17,7 @@ export async function GET(request: NextRequest) {
     `)
     .eq("partner_id", auth.partnerId)
     .order("created_at", { ascending: false });
+  if (auth.historyFrom) query = query.gte("created_at", auth.historyFrom);
   if (/^\d{4}-\d{2}-\d{2}$/.test(from) && /^\d{4}-\d{2}-\d{2}$/.test(to)) {
     query = query.gte("pickup_date", from).lte("pickup_date", to);
   } else if (/^\d{4}-\d{2}$/.test(month)) {

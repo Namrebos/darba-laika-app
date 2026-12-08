@@ -69,6 +69,7 @@ export async function GET(
         .select("id")
         .eq("id", numericId)
         .eq("partner_id", partnerSession.partnerId)
+        .gte("created_at", partnerSession.historyFrom || "-infinity")
         .maybeSingle()
     : { data: null };
 
@@ -223,6 +224,7 @@ export async function PUT(
         .select("id")
         .eq("id", numericId)
         .eq("partner_id", partnerSession.partnerId)
+        .gte("created_at", partnerSession.historyFrom || "-infinity")
         .maybeSingle()
     : { data: null };
   const partnerMayEdit = Boolean(

@@ -5,11 +5,11 @@ import { getSupabaseAdmin } from "@/lib/supabaseServerAdmin";
 export async function POST(request: NextRequest) {
   const client = getSupabaseAdmin();
   if (!client) return NextResponse.json({ error: "Serveris nav konfigurēts." }, { status: 500 });
-  const body = (await request.json()) as { action?: "validate" | "claim"; token?: string; email?: string; userId?: string };
+  const body = (await request.json()) as { action?: "validate" | "register"; token?: string; email?: string; password?: string };
   const action = body.action || "validate";
   const token = String(body.token || "").trim();
   const email = String(body.email || "").trim().toLowerCase();
-  const userId = String(body.userId || "").trim();
+  const password = String(body.password || "");
   if (!token) return NextResponse.json({ error: "Reģistrācijas saite nav derīga." }, { status: 400 });
 
   const tokenHash = createHash("sha256").update(token).digest("hex");
@@ -42,30 +42,68 @@ export async function POST(request: NextRequest) {
   if (action === "validate") {
     return NextResponse.json({ valid: true, displayName: partner?.display_name || "Partneris" });
   }
-  if (!userId || !email) return NextResponse.json({ error: "Kontu neizdevās piesaistīt." }, { status: 400 });
-
-  const { data: created, error: userError } = await client.auth.admin.getUserById(userId);
-  const createdEmail = created.user?.email?.trim().toLowerCase();
-  if (userError || !created.user || createdEmail !== email || created.user.user_metadata?.account_type !== "partner") {
-    return NextResponse.json({ error: "Partnera reģistrāciju neizdevās apstiprināt." }, { status: 400 });
+  if (action !== "register") return NextResponse.json({ error: "Nezināma darbība." }, { status: 400 });
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return NextResponse.json({ error: "Ievadi derīgu e-pastu." }, { status: 400 });
   }
-  if (created.user.email_confirmed_at) {
-    await client.auth.admin.deleteUser(userId);
-    return NextResponse.json({ error: "E-pasta apstiprināšana serverī nav aktivizēta. Sazinies ar administratoru." }, { status: 503 });
+  if (password.length < 10 || !/\p{Lu}/u.test(password) || !/\p{Ll}/u.test(password) || !/\d/.test(password)) {
+    return NextResponse.json({ error: "Parolei jābūt vismaz 10 zīmes garai un jāsatur lielais burts, mazais burts un cipars." }, { status: 400 });
   }
 
-  const { data: invitationOwner } = await client
+  // Aizņem saiti uzreiz, lai to nevarētu izmantot divreiz vienlaikus.
+  const { data: claimed } = await client
     .from("partner_portal_invitations")
-    .select("created_by")
+    .update({ used_at: now, updated_at: now })
     .eq("id", claimedInvitation.id)
-    .single();
+    .is("used_at", null)
+    .select("created_by")
+    .maybeSingle();
+  if (!claimed) {
+    return NextResponse.json({ error: "Saite nav derīga, ir izmantota vai tai beidzies termiņš." }, { status: 400 });
+  }
+  const releaseInvitation = () => client
+    .from("partner_portal_invitations")
+    .update({ used_at: null, updated_at: new Date().toISOString() })
+    .eq("id", claimedInvitation.id)
+    .eq("used_at", now);
+
+  // Vispirms izveido lietotāju ar paroli (vēl neapstiprinātu), tad Supabase nosūta
+  // apstiprinājuma vēstuli (veidne "Invite user"). Paroli nedrīkst mainīt pēc vēstules
+  // nosūtīšanas, jo tas padara vēstules saiti nederīgu. Strādā arī ar izslēgtu signup.
+  const metadata = { display_name: partner?.display_name || "Partneris", account_type: "partner" };
+  const { data: created, error: createError } = await client.auth.admin.createUser({
+    email,
+    password,
+    email_confirm: false,
+    user_metadata: metadata,
+  });
+  if (createError || !created.user) {
+    await releaseInvitation();
+    return NextResponse.json({
+      error: createError?.message.toLowerCase().includes("already")
+        ? "Šāds e-pasts jau ir reģistrēts."
+        : "Kontu neizdevās izveidot.",
+    }, { status: 400 });
+  }
+  const { error: inviteError } = await client.auth.admin.inviteUserByEmail(email, {
+    redirectTo: `${request.nextUrl.origin}/partner-portal/login?verified=1`,
+    data: metadata,
+  });
+  if (inviteError) {
+    await client.auth.admin.deleteUser(created.user.id);
+    await releaseInvitation();
+    return NextResponse.json({ error: "Apstiprinājuma vēstuli neizdevās nosūtīt. Mēģini vēlreiz." }, { status: 500 });
+  }
+  const userId = created.user.id;
+
   const { error: accountError } = await client.from("partner_portal_accounts").insert({
     partner_id: claimedInvitation.partner_id,
     user_id: userId,
-    created_by: invitationOwner?.created_by,
+    created_by: (claimed as { created_by: string | null }).created_by,
   });
   if (accountError) {
     await client.auth.admin.deleteUser(userId);
+    await releaseInvitation();
     return NextResponse.json({ error: "Partnera kontu neizdevās piesaistīt." }, { status: 500 });
   }
 

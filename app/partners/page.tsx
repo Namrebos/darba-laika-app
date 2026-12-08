@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { Building2, Check, Copy, Eye, ImagePlus, KeyRound, Link2, Link2Off, Mail, MessageCircle, Pencil, Plus, RefreshCw, Share2, Trash2, UserRound, X } from "lucide-react";
+import { Building2, Check, Copy, Eye, ImagePlus, KeyRound, Link2, Link2Off, Lock, LockOpen, Mail, MessageCircle, Pencil, Plus, RefreshCw, Share2, Trash2, UserRound, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AddressField from "@/app/components/AddressField";
@@ -25,7 +25,7 @@ type Partner = {
   phone: string; email: string | null; logo_url: string | null; profile_completed: boolean; contacts: PartnerContact[];
 };
 type PartnerRequestLink = { partnerId: number; active: boolean; url: string };
-type PartnerPortalAccess = { partnerId: number; active: boolean; url: string; hasAccount: boolean };
+type PartnerPortalAccess = { partnerId: number; active: boolean; url: string; hasAccount: boolean; email?: string; confirmed?: boolean; blocked?: boolean };
 
 const emptyForm = {
   display_name: "", partner_type: "company" as PartnerType,
@@ -75,6 +75,8 @@ export default function PartnersPage() {
   const [portalAccess, setPortalAccess] = useState<Record<number, PartnerPortalAccess>>({});
   const [isAdmin, setIsAdmin] = useState(false);
   const [linkMenuPartnerId, setLinkMenuPartnerId] = useState<number | null>(null);
+  const [accountMenuPartnerId, setAccountMenuPartnerId] = useState<number | null>(null);
+  const [accountBusyPartnerId, setAccountBusyPartnerId] = useState<number | null>(null);
   const [shareMenuPartnerId, setShareMenuPartnerId] = useState<number | null>(null);
   const [visibleLinkPartnerId, setVisibleLinkPartnerId] = useState<number | null>(null);
   const [copiedLinkPartnerId, setCopiedLinkPartnerId] = useState<number | null>(null);
@@ -134,7 +136,7 @@ export default function PartnersPage() {
     });
     if (!response.ok) return;
     const result = await response.json() as {
-      accounts?: Array<{ partner_id: number }>;
+      accounts?: Array<{ partner_id: number; email?: string; confirmed?: boolean; blocked?: boolean }>;
       invitations?: Array<{ partnerId: number; active: boolean; url: string }>;
     };
     const next: Record<number, PartnerPortalAccess> = {};
@@ -142,7 +144,15 @@ export default function PartnersPage() {
       next[invitation.partnerId] = { ...invitation, hasAccount: false };
     }
     for (const account of result.accounts || []) {
-      next[account.partner_id] = { partnerId: account.partner_id, active: false, url: "", hasAccount: true };
+      next[account.partner_id] = {
+        partnerId: account.partner_id,
+        active: false,
+        url: "",
+        hasAccount: true,
+        email: account.email,
+        confirmed: account.confirmed,
+        blocked: account.blocked,
+      };
     }
     setPortalAccess(next);
   }
@@ -159,6 +169,15 @@ export default function PartnersPage() {
     }
     void load();
   }, [router]);
+
+  useEffect(() => {
+    if (accountMenuPartnerId === null) return;
+    function closeAccountMenu(event: PointerEvent) {
+      if (!(event.target instanceof Element) || !event.target.closest("[data-partner-link-menu]")) setAccountMenuPartnerId(null);
+    }
+    document.addEventListener("pointerdown", closeAccountMenu);
+    return () => document.removeEventListener("pointerdown", closeAccountMenu);
+  }, [accountMenuPartnerId]);
 
   useEffect(() => {
     if (linkMenuPartnerId === null) return;
@@ -382,7 +401,8 @@ export default function PartnersPage() {
   async function createOrCopyPortalLink(partnerId: number) {
     const current = portalAccess[partnerId];
     if (current?.hasAccount) {
-      setToastMessage("Konts jau ir reģistrēts.");
+      setLinkMenuPartnerId(null);
+      setAccountMenuPartnerId((open) => open === partnerId ? null : partnerId);
       return;
     }
     if (current?.active && current.url) {
@@ -410,6 +430,34 @@ export default function PartnersPage() {
     }));
     await navigator.clipboard.writeText(result.url);
     setToastMessage("Reģistrācijas saite izveidota un nokopēta.");
+  }
+
+  async function updatePortalAccount(partner: Partner, action: "block" | "unblock" | "delete_account") {
+    const confirmation = action === "block"
+      ? `Bloķēt partnera "${partner.display_name}" portāla kontu? Partneris vairs nevarēs ienākt, bet pieteikumi saglabāsies.`
+      : action === "delete_account"
+        ? `Dzēst partnera "${partner.display_name}" portāla kontu? Login tiks izdzēsts. Pieteikumi un vēsture saglabāsies, un partneri varēs reģistrēt no jauna ar jaunu saiti.`
+        : "";
+    if (confirmation && !window.confirm(confirmation)) return;
+    setAccountBusyPartnerId(partner.id);
+    const { data } = await supabase.auth.getSession();
+    const response = await fetch("/api/admin/partner-portal", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${data.session?.access_token || ""}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ partnerId: partner.id, action }),
+    });
+    const result = await response.json() as { error?: string };
+    setAccountBusyPartnerId(null);
+    setAccountMenuPartnerId(null);
+    if (!response.ok) {
+      setMessage(result.error || "Darbību neizdevās izpildīt.");
+      return;
+    }
+    setToastMessage(action === "block" ? "Konts bloķēts." : action === "unblock" ? "Konts atbloķēts." : "Konts dzēsts.");
+    await loadPortalAccess();
   }
 
   if (loading) return <p className="p-6">Ielādē...</p>;
@@ -497,10 +545,21 @@ export default function PartnersPage() {
           <article key={partner.id} className="flex items-start justify-between gap-3 rounded-xl border border-zinc-200 p-4 dark:border-zinc-700">
             <div className="flex min-w-0 gap-3">{partner.logo_url ? <img src={partner.logo_url} alt={`${partner.display_name} logo`} className="h-10 w-10 shrink-0 rounded-lg border border-zinc-200 bg-white object-contain p-1" /> : <div className="mt-0.5 rounded-lg bg-blue-50 p-2 text-blue-700 dark:bg-blue-950 dark:text-blue-300">{partner.partner_type === "company" ? <Building2 size={20} /> : <UserRound size={20} />}</div>}<div className="min-w-0"><h3 className="font-semibold">{partner.display_name}</h3>{partner.company_name && partner.company_name !== partner.display_name && <p className="text-sm text-zinc-500">{partner.company_name}</p>}{partner.registration_number && <p className="text-sm text-zinc-500">Reģ./PVN: {partner.registration_number}</p>}{partner.contacts.map((contact) => <p key={contact.id ?? `${contact.name}-${contact.phone}`} className="text-sm text-zinc-500">{contact.name}: {contact.phone}</p>)}<p className="text-sm text-zinc-500">{partner.address}</p>{partner.email && <p className="text-sm text-zinc-500">{partner.email}</p>}</div></div>
             <div className="relative flex shrink-0 gap-2" data-partner-link-menu>
-              {isAdmin && <button type="button" onClick={() => void createOrCopyPortalLink(partner.id)} className={`rounded-lg border p-2 ${portalAccess[partner.id]?.hasAccount ? "border-green-300 bg-green-50 text-green-600 dark:border-green-800 dark:bg-green-950" : portalAccess[partner.id]?.active ? "border-amber-300 bg-amber-50 text-amber-600 dark:border-amber-700 dark:bg-amber-950" : "border-zinc-300 text-violet-600 dark:border-zinc-600"}`} aria-label={portalAccess[partner.id]?.hasAccount ? "Konts reģistrēts" : portalAccess[partner.id]?.active ? "Gaida reģistrāciju" : "Izveidot partnera konta saiti"} title={portalAccess[partner.id]?.hasAccount ? "Konts reģistrēts" : portalAccess[partner.id]?.active ? "Gaida reģistrāciju" : "Izveidot partnera konta reģistrācijas saiti"}><KeyRound size={18} /></button>}
+              {isAdmin && <button type="button" onClick={() => void createOrCopyPortalLink(partner.id)} className={`rounded-lg border p-2 ${portalAccess[partner.id]?.blocked ? "border-red-300 bg-red-50 text-red-600 dark:border-red-800 dark:bg-red-950" : portalAccess[partner.id]?.hasAccount ? "border-green-300 bg-green-50 text-green-600 dark:border-green-800 dark:bg-green-950" : portalAccess[partner.id]?.active ? "border-amber-300 bg-amber-50 text-amber-600 dark:border-amber-700 dark:bg-amber-950" : "border-zinc-300 text-violet-600 dark:border-zinc-600"}`} aria-label={portalAccess[partner.id]?.blocked ? "Konts bloķēts" : portalAccess[partner.id]?.hasAccount ? "Konts reģistrēts" : portalAccess[partner.id]?.active ? "Gaida reģistrāciju" : "Izveidot partnera konta saiti"} title={portalAccess[partner.id]?.blocked ? "Konts bloķēts" : portalAccess[partner.id]?.hasAccount ? "Konts reģistrēts" : portalAccess[partner.id]?.active ? "Gaida reģistrāciju" : "Izveidot partnera konta reģistrācijas saiti"}><KeyRound size={18} /></button>}
               {isAdmin && <button type="button" disabled={!profileReady} onClick={() => router.push(`/partner-portal/test?partnerId=${partner.id}`)} className="rounded-lg border border-amber-300 p-2 text-amber-600 disabled:cursor-not-allowed disabled:opacity-35 dark:border-amber-700" aria-label="Atvērt testa portālu" title={profileReady ? "Atvērt izolētu testa portālu" : "Vispirms aizpildi obligātos partnera laukus"}><HatGlassesIcon size={18} /></button>}
-              <button type="button" disabled={!profileReady} onClick={() => { setLinkMenuPartnerId((current) => current === partner.id ? null : partner.id); setShareMenuPartnerId(null); }} className="rounded-lg border border-zinc-300 p-2 text-blue-600 disabled:cursor-not-allowed disabled:opacity-35 dark:border-zinc-600" aria-label="Pieteikuma saite" title={profileReady ? "Pieteikuma saite" : "Vispirms aizpildi obligātos partnera laukus"}><Link2 size={18} /></button>
+              <button type="button" disabled={!profileReady} onClick={() => { setLinkMenuPartnerId((current) => current === partner.id ? null : partner.id); setShareMenuPartnerId(null); setAccountMenuPartnerId(null); }} className="rounded-lg border border-zinc-300 p-2 text-blue-600 disabled:cursor-not-allowed disabled:opacity-35 dark:border-zinc-600" aria-label="Pieteikuma saite" title={profileReady ? "Pieteikuma saite" : "Vispirms aizpildi obligātos partnera laukus"}><Link2 size={18} /></button>
               <button type="button" onClick={() => editPartner(partner)} className="rounded-lg border border-zinc-300 p-2 dark:border-zinc-600" aria-label="Rediģēt partneri"><Pencil size={18} /></button><button type="button" onClick={() => void deletePartner(partner)} className="rounded-lg border border-red-300 p-2 text-red-600 dark:border-red-800" aria-label="Dzēst partneri"><Trash2 size={18} /></button>
+              {accountMenuPartnerId === partner.id && portalAccess[partner.id]?.hasAccount && <div className="absolute right-0 top-11 z-30 w-72 space-y-1 rounded-xl border border-zinc-200 bg-white p-2 shadow-xl dark:border-zinc-700 dark:bg-zinc-900">
+                <div className="px-3 py-2 text-sm">
+                  <p className="font-semibold">Partnera portāla konts</p>
+                  {portalAccess[partner.id]?.email && <p className="break-all text-zinc-500">{portalAccess[partner.id]?.email}</p>}
+                  <p className={portalAccess[partner.id]?.blocked ? "text-red-600" : portalAccess[partner.id]?.confirmed ? "text-green-600" : "text-amber-600"}>{portalAccess[partner.id]?.blocked ? "Bloķēts" : portalAccess[partner.id]?.confirmed ? "Aktīvs" : "Gaida e-pasta apstiprinājumu"}</p>
+                </div>
+                {portalAccess[partner.id]?.blocked
+                  ? <button type="button" disabled={accountBusyPartnerId === partner.id} onClick={() => void updatePortalAccount(partner, "unblock")} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-zinc-100 disabled:opacity-50 dark:hover:bg-zinc-800"><LockOpen size={17} /> Atbloķēt</button>
+                  : <button type="button" disabled={accountBusyPartnerId === partner.id} onClick={() => void updatePortalAccount(partner, "block")} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-zinc-100 disabled:opacity-50 dark:hover:bg-zinc-800"><Lock size={17} /> Bloķēt</button>}
+                <button type="button" disabled={accountBusyPartnerId === partner.id} onClick={() => void updatePortalAccount(partner, "delete_account")} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm text-red-600 hover:bg-zinc-100 disabled:opacity-50 dark:hover:bg-zinc-800"><Trash2 size={17} /> Dzēst kontu</button>
+              </div>}
               {linkMenuPartnerId === partner.id && <div className="absolute right-0 top-11 z-30 w-64 space-y-1 rounded-xl border border-zinc-200 bg-white p-2 shadow-xl dark:border-zinc-700 dark:bg-zinc-900">
                 {!requestLinks[partner.id]?.active ? <button type="button" disabled={linkBusyPartnerId === partner.id} onClick={() => void updatePartnerLink(partner.id, "create")} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-zinc-100 disabled:opacity-50 dark:hover:bg-zinc-800"><Link2 size={17} /> Izveidot pieteikuma saiti</button> : <>
                   <button type="button" onClick={() => setShareMenuPartnerId((current) => current === partner.id ? null : partner.id)} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm hover:bg-zinc-100 dark:hover:bg-zinc-800"><Share2 size={17} /> Dalīties</button>
