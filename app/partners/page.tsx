@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { Building2, Check, Copy, Eye, ImagePlus, KeyRound, Link2, Link2Off, Lock, LockOpen, Mail, MessageCircle, Pencil, Plus, RefreshCw, Share2, Trash2, UserRound, X } from "lucide-react";
+import { Building2, Check, Handshake, Copy, Eye, ImagePlus, KeyRound, Link2, Link2Off, Lock, LockOpen, Mail, MessageCircle, Pencil, Plus, RefreshCw, Share2, Trash2, UserRound, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AddressField from "@/app/components/AddressField";
@@ -9,6 +9,20 @@ import HatGlassesIcon from "@/app/components/HatGlassesIcon";
 import { supabase } from "@/lib/supabaseClient";
 import { isValidInternationalPhone, normalizeInternationalPhoneInput } from "@/lib/phoneInput";
 import { shortPartnerName } from "@/lib/partnerName";
+
+// Lucide "user-round-key" ikona (instalētajā lucide-react versijā tās vēl nav)
+function UserRoundKeyIcon({ size = 24 }: { size?: number }) {
+  return (
+    <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M19 11v6" />
+      <path d="M19 13h2" />
+      <path d="M2 21a8 8 0 0 1 12.868-6.349" />
+      <circle cx="10" cy="8" r="5" />
+      <circle cx="19" cy="19" r="2" />
+    </svg>
+  );
+}
+
 
 const LocationPicker = dynamic(() => import("@/app/components/LocationPicker"), { ssr: false });
 
@@ -398,6 +412,16 @@ export default function PartnersPage() {
     }
   }
 
+  async function copyPortalLoginLink() {
+    const url = `${window.location.origin}/partner-portal/login`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setToastMessage("Partnera portāla saite nokopēta");
+    } catch {
+      window.prompt("Nokopē partnera login saiti:", url);
+    }
+  }
+
   async function createOrCopyPortalLink(partnerId: number) {
     const current = portalAccess[partnerId];
     if (current?.hasAccount) {
@@ -468,7 +492,10 @@ export default function PartnersPage() {
       {toastMessage && <div role="status" className="fixed left-1/2 top-4 z-[100] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 rounded-xl border border-green-200 bg-green-50 px-4 py-3 text-center text-sm font-semibold text-green-800 shadow-xl dark:border-green-800 dark:bg-green-950 dark:text-green-200">{toastMessage}</div>}
       <div className="flex items-start justify-between gap-3">
         <div><h1 className="text-2xl font-bold">Partneri</h1><p className="mt-1 text-sm text-zinc-500">Pārvaldi klientus, kontaktus, rekvizītus un lokācijas.</p></div>
-        {!formOpen && <button type="button" onClick={() => clearForm(false)} className="flex shrink-0 items-center gap-2 rounded-lg bg-green-600 px-3 py-2 font-semibold text-white"><Plus size={18} /> Pievienot jaunu</button>}
+        {!formOpen && <div className="flex shrink-0 flex-wrap justify-end gap-2">
+          {isAdmin && <button type="button" onClick={() => void copyPortalLoginLink()} className="flex items-center gap-2 rounded-lg border border-violet-300 px-3 py-2 font-semibold text-violet-700 dark:border-violet-700 dark:text-violet-300" title="Nokopēt partnera login saiti" aria-label="Nokopēt partnera login saiti"><Handshake size={18} /><UserRoundKeyIcon size={18} /></button>}
+          <button type="button" onClick={() => clearForm(false)} className="flex items-center gap-2 rounded-lg bg-green-600 px-3 py-2 font-semibold text-white"><Plus size={18} /> Pievienot jaunu</button>
+        </div>}
       </div>
       {message && <p className="rounded-lg bg-blue-50 p-3 text-sm text-blue-800 dark:bg-blue-950 dark:text-blue-200">{message}</p>}
 
