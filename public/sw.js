@@ -46,6 +46,25 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  // Next.js programmas faili (/_next/static/) ir ar unikālu nosaukumu un nekad nemainās,
+  // tāpēc tos ņemam no telefona atmiņas, ja tie tur jau ir. Tas paātrina atvēršanu.
+  if (url.pathname.startsWith("/_next/static/")) {
+    event.respondWith(
+      caches.match(event.request).then(
+        (cached) =>
+          cached ||
+          fetch(event.request).then((networkResponse) => {
+            if (networkResponse.ok) {
+              const responseClone = networkResponse.clone();
+              caches.open(CACHE_NAME).then((cache) => cache.put(event.request, responseClone));
+            }
+            return networkResponse;
+          }),
+      ),
+    );
+    return;
+  }
+
   event.respondWith(
     fetch(event.request)
       .catch(() => caches.match(event.request).then((response) => response || (isPage ? caches.match("/workday") : undefined)))
