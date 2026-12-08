@@ -66,6 +66,41 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ result: cached.result });
     }
 
+    // Vispirms Geoapify (ar atslēgu, stabils no Vercel serveriem); Photon tikai rezervei.
+    if (geoapifyApiKey) {
+      try {
+        const geoapifyUrl = new URL("https://api.geoapify.com/v1/geocode/reverse");
+        geoapifyUrl.searchParams.set("lat", String(lat));
+        geoapifyUrl.searchParams.set("lon", String(lng));
+        geoapifyUrl.searchParams.set("lang", "lv");
+        geoapifyUrl.searchParams.set("format", "json");
+        geoapifyUrl.searchParams.set("apiKey", geoapifyApiKey);
+        const response = await fetch(geoapifyUrl, {
+          headers: { Accept: "application/json" },
+          signal: AbortSignal.timeout(6000),
+        });
+        if (response.ok) {
+          const data = (await response.json()) as {
+            results?: Array<{ formatted?: string; name?: string; lat?: number; lon?: number }>;
+          };
+          const item = data.results?.[0];
+          const label = shortAddress(item?.formatted || item?.name || "");
+          if (label) {
+            const result = { label, lat, lng };
+            reverseCache.set(cacheKey, { result, expiresAt: Date.now() + 60 * 60 * 1000 });
+            return NextResponse.json(
+              { result },
+              { headers: { "Cache-Control": "public, max-age=300" } },
+            );
+          }
+        } else {
+          console.warn("Geoapify reverse failed", response.status);
+        }
+      } catch (error) {
+        console.warn("Geoapify reverse error", error);
+      }
+    }
+
     const url = new URL("https://photon.komoot.io/reverse");
     url.searchParams.set("lat", String(lat));
     url.searchParams.set("lon", String(lng));
@@ -97,7 +132,8 @@ export async function GET(request: NextRequest) {
         { result },
         { headers: { "Cache-Control": "public, max-age=300" } },
       );
-    } catch {
+    } catch (error) {
+      console.warn("Photon reverse error", error);
       return NextResponse.json(
         { error: "Adreses noteikšana pašlaik nav pieejama.", result: null },
         { status: 503 },
