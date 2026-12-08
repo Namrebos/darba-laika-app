@@ -12,6 +12,10 @@ type CreateProps = {
   internal?: boolean;
   sourceRequestId?: number;
   partnerPreset?: PartnerPreset | null;
+  testPartnerId?: number;
+  partnerPortalRepeat?: boolean;
+  partnerPortal?: boolean;
+  partnerDraftId?: number;
 };
 
 type ExistingProps = {
@@ -19,6 +23,7 @@ type ExistingProps = {
   requestId: number | null;
   onClose: () => void;
   onSaved?: () => void;
+  activityOnly?: boolean;
 };
 
 export type UnifiedTransportRequestFormProps = CreateProps | ExistingProps;
@@ -38,6 +43,10 @@ export default function UnifiedTransportRequestForm(
         internal={props.internal}
         sourceRequestId={props.sourceRequestId}
         partnerPreset={props.partnerPreset}
+        testPartnerId={props.testPartnerId}
+        partnerPortalRepeat={props.partnerPortalRepeat}
+        partnerPortal={props.partnerPortal}
+        partnerDraftId={props.partnerDraftId}
       />
     );
   }
@@ -47,6 +56,7 @@ export default function UnifiedTransportRequestForm(
       requestId={props.requestId}
       onClose={props.onClose}
       editable={props.mode === "edit"}
+      activityOnly={props.activityOnly}
       onSaved={props.onSaved}
     />
   );

@@ -15,6 +15,7 @@ import {
   CheckCircle2,
   ImagePlus,
   Send,
+  Save,
   Repeat2,
   Trash2,
   Truck,
@@ -158,6 +159,27 @@ const defaultCargoTypes = [
   "Celtniecības tehnika",
   "Automašīna",
 ];
+
+type CargoTypeOption = { id: number; name: string; parent_id: number | null };
+
+function parseCargoValue(value: string) {
+  const [type, details = ""] = value.split(":", 2);
+  return {
+    type: type.trim(),
+    details: details.split(";").map((item) => item.trim()).filter(Boolean),
+  };
+}
+
+const cargoDetailsPrefix = "Krava: ";
+
+function parseCargoNotes(value: string) {
+  const lines = value.split("\n");
+  if (!lines[0]?.startsWith(cargoDetailsPrefix)) return { details: [] as string[], notes: value };
+  return {
+    details: lines[0].slice(cargoDetailsPrefix.length).split(";").map((item) => item.trim()).filter(Boolean),
+    notes: lines.slice(1).join("\n").trim(),
+  };
+}
 
 function FieldLabel({
   children,
@@ -599,12 +621,20 @@ export default function RequestForm({
   internal = false,
   sourceRequestId,
   partnerPreset = null,
+  testPartnerId,
+  partnerPortalRepeat = false,
+  partnerPortal = false,
+  partnerDraftId,
 }: {
   token: string;
   initiallyValid: boolean;
   internal?: boolean;
   sourceRequestId?: number;
   partnerPreset?: PartnerPreset | null;
+  testPartnerId?: number;
+  partnerPortalRepeat?: boolean;
+  partnerPortal?: boolean;
+  partnerDraftId?: number;
 }) {
   const [form, setForm] = useState<FormState>(initialForm);
   const [pickupPoint, setPickupPoint] = useState<Point | null>(null);
@@ -615,13 +645,18 @@ export default function RequestForm({
   const [images, setImages] = useState<File[]>([]);
   const [step, setStep] = useState(1);
   const [customCargo, setCustomCargo] = useState("");
-  const [cargoTypes, setCargoTypes] = useState(defaultCargoTypes);
+  const [selectedCargoDetails, setSelectedCargoDetails] = useState<string[]>([]);
+  const [selectedCargoCategoryId, setSelectedCargoCategoryId] = useState("");
+  const [cargoTypes, setCargoTypes] = useState<CargoTypeOption[]>(
+    defaultCargoTypes.map((name, index) => ({ id: -(index + 1), name, parent_id: null })),
+  );
   const [submitting, setSubmitting] = useState(false);
+  const [draftSaving, setDraftSaving] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState("");
   const [internalAccess, setInternalAccess] = useState<
     "checking" | "allowed" | "denied"
-  >(internal ? "checking" : "allowed");
+  >(internal || testPartnerId ? "checking" : "allowed");
   const [partners, setPartners] = useState<Partner[]>([]);
   const [selectedPartnerId, setSelectedPartnerId] = useState("");
   const [newCustomerOpen, setNewCustomerOpen] = useState(
@@ -680,17 +715,57 @@ export default function RequestForm({
   }, [partnerPreset]);
 
   useEffect(() => {
+    if (!partnerPortal || !partnerDraftId) return;
+    async function loadDraft() {
+      const { data } = await supabase.auth.getSession();
+      const response = await fetch(`/api/partner-portal/drafts/${partnerDraftId}`, {
+        cache: "no-store",
+        headers: { Authorization: `Bearer ${data.session?.access_token || ""}` },
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        setError(result.error || "Melnrakstu neizdevās ielādēt.");
+        return;
+      }
+      const payload = result.draft?.payload as {
+        form?: Partial<FormState>;
+        pickupPoint?: Point | null;
+        dropoffPoint?: Point | null;
+        additionalDropoffs?: AdditionalDropoff[];
+        customCargo?: string;
+        selectedCargoDetails?: string[];
+        recipientSameAsSender?: boolean;
+      } | undefined;
+      if (!payload) return;
+      if (payload.form) setForm((current) => ({ ...current, ...payload.form }));
+      if (payload.pickupPoint) { setPickupPoint(payload.pickupPoint); setPickupFocus(payload.pickupPoint); }
+      if (payload.dropoffPoint) { setDropoffPoint(payload.dropoffPoint); setDropoffFocus(payload.dropoffPoint); }
+      if (Array.isArray(payload.additionalDropoffs)) setAdditionalDropoffs(payload.additionalDropoffs);
+      if (typeof payload.customCargo === "string") {
+        setCustomCargo(payload.customCargo);
+      }
+      if (Array.isArray(payload.selectedCargoDetails)) setSelectedCargoDetails(payload.selectedCargoDetails);
+      if (typeof payload.recipientSameAsSender === "boolean") setRecipientSameAsSender(payload.recipientSameAsSender);
+    }
+    void loadDraft();
+  }, [partnerDraftId, partnerPortal]);
+
+  useEffect(() => {
     if (!submitted) return;
+    if (partnerPortal) {
+      const timeout = window.setTimeout(() => { window.location.href = "/partner-portal"; }, 1800);
+      return () => window.clearTimeout(timeout);
+    }
     window.requestAnimationFrame(() => {
       successTopRef.current?.scrollIntoView({
         behavior: "smooth",
         block: "start",
       });
     });
-  }, [submitted]);
+  }, [partnerPortal, submitted]);
 
   useEffect(() => {
-    if (!internal || !sourceRequestId) return;
+    if ((!internal && !partnerPortalRepeat) || !sourceRequestId) return;
     async function loadSource() {
       const { data } = await supabase.auth.getSession();
       const response = await fetch(`/api/transport-requests/${sourceRequestId}`, { headers: { Authorization: `Bearer ${data.session?.access_token || ""}` } });
@@ -705,22 +780,26 @@ export default function RequestForm({
       };
       const senderPhone = splitPhone(String(request.sender_phone || ""));
       const recipientPhone = splitPhone(String(request.recipient_phone || ""));
-      setForm({
+      const sourceForm: FormState = {
         sender_type: request.sender_type as PartyType, sender_first_name: String(request.sender_first_name || ""), sender_last_name: String(request.sender_last_name || ""), sender_company_name: String(request.sender_company_name || ""), sender_registration_number: String(request.sender_registration_number || ""), sender_phone_code: senderPhone.code, sender_phone: senderPhone.number, sender_address: String(request.sender_address || ""), sender_email: String(request.sender_email || ""),
         recipient_type: request.recipient_type as PartyType, recipient_first_name: String(request.recipient_first_name || ""), recipient_last_name: String(request.recipient_last_name || ""), recipient_company_name: String(request.recipient_company_name || ""), recipient_registration_number: String(request.recipient_registration_number || ""), recipient_phone_code: recipientPhone.code, recipient_phone: recipientPhone.number,
         pickup_contact_name: String(request.pickup_contact_name || request.sender_company_name || request.sender_first_name || ""), pickup_contact_phone_code: splitPhone(String(request.pickup_contact_phone || request.sender_phone || "")).code, pickup_contact_phone: splitPhone(String(request.pickup_contact_phone || request.sender_phone || "")).number,
         dropoff_contact_name: String(request.dropoff_contact_name || request.recipient_company_name || request.recipient_first_name || ""), dropoff_contact_phone_code: splitPhone(String(request.dropoff_contact_phone || request.recipient_phone || "")).code, dropoff_contact_phone: splitPhone(String(request.dropoff_contact_phone || request.recipient_phone || "")).number,
         pickup_address: String(request.pickup_address || ""), pickup_date: String(request.pickup_date || ""), pickup_time: String(request.pickup_time || "").slice(0, 5), pickup_notes: String(request.pickup_notes || ""),
         dropoff_address: String(request.dropoff_address || ""), dropoff_date: String(request.dropoff_date || ""), dropoff_time: String(request.dropoff_time || "").slice(0, 5), dropoff_notes: String(request.dropoff_notes || ""), cargo_type: String(request.cargo_type || ""), additional_notes: String(request.additional_notes || ""),
-      });
+      };
+      const parsedCargo = parseCargoValue(sourceForm.cargo_type);
+      const parsedNotes = parseCargoNotes(sourceForm.additional_notes);
+      sourceForm.cargo_type = parsedCargo.type;
+      sourceForm.additional_notes = parsedNotes.notes;
+      setSelectedCargoDetails(parsedNotes.details.length ? parsedNotes.details : parsedCargo.details);
       setSelectedPartnerId(String(request.partner_id || ""));
       const pickup = { lat: Number(request.pickup_lat), lng: Number(request.pickup_lng) };
       const dropoff = { lat: Number(request.dropoff_lat), lng: Number(request.dropoff_lng) };
-      setPickupPoint(pickup); setPickupFocus(pickup); setDropoffPoint(dropoff); setDropoffFocus(dropoff);
       const storedDropoffs = Array.isArray(request.additional_dropoffs)
         ? request.additional_dropoffs as Array<Record<string, unknown>>
         : [];
-      setAdditionalDropoffs(storedDropoffs.map((item, index) => {
+      const loadedDropoffs = storedDropoffs.map((item, index) => {
         const contactPhone = splitPhone(String(item.contact_phone || ""));
         const lat = Number(item.lat);
         const lng = Number(item.lng);
@@ -737,30 +816,85 @@ export default function RequestForm({
           time: String(item.time || "").slice(0, 5),
           notes: String(item.notes || ""),
         };
-      }));
+      });
+      if (partnerPortalRepeat) {
+        const route: AdditionalDropoff[] = [
+          {
+            id: "source-pickup",
+            address: sourceForm.pickup_address,
+            point: pickup,
+            focusPoint: pickup,
+            contactName: sourceForm.pickup_contact_name,
+            phoneCode: sourceForm.pickup_contact_phone_code,
+            phone: sourceForm.pickup_contact_phone,
+            date: "",
+            time: "",
+            notes: sourceForm.pickup_notes,
+          },
+          {
+            id: "source-dropoff",
+            address: sourceForm.dropoff_address,
+            point: dropoff,
+            focusPoint: dropoff,
+            contactName: sourceForm.dropoff_contact_name,
+            phoneCode: sourceForm.dropoff_contact_phone_code,
+            phone: sourceForm.dropoff_contact_phone,
+            date: "",
+            time: "",
+            notes: sourceForm.dropoff_notes,
+          },
+          ...loadedDropoffs.map((item) => ({ ...item, date: "", time: "" })),
+        ].reverse();
+        const [newPickup, newPrimaryDropoff, ...newAdditionalDropoffs] = route;
+        setForm({
+          ...sourceForm,
+          pickup_address: newPickup.address,
+          pickup_contact_name: newPickup.contactName,
+          pickup_contact_phone_code: newPickup.phoneCode,
+          pickup_contact_phone: newPickup.phone,
+          pickup_date: "",
+          pickup_time: "",
+          pickup_notes: newPickup.notes,
+          dropoff_address: newPrimaryDropoff.address,
+          dropoff_contact_name: newPrimaryDropoff.contactName,
+          dropoff_contact_phone_code: newPrimaryDropoff.phoneCode,
+          dropoff_contact_phone: newPrimaryDropoff.phone,
+          dropoff_date: "",
+          dropoff_time: "",
+          dropoff_notes: newPrimaryDropoff.notes,
+        });
+        setPickupPoint(newPickup.point); setPickupFocus(newPickup.focusPoint);
+        setDropoffPoint(newPrimaryDropoff.point); setDropoffFocus(newPrimaryDropoff.focusPoint);
+        setAdditionalDropoffs(newAdditionalDropoffs.map((item, index) => ({ ...item, id: `reversed-${index}` })));
+      } else {
+        setForm(sourceForm);
+        setPickupPoint(pickup); setPickupFocus(pickup); setDropoffPoint(dropoff); setDropoffFocus(dropoff);
+        setAdditionalDropoffs(loadedDropoffs);
+      }
+      setRecipientSameAsSender(request.recipient_same_as_sender !== false);
       const copiedImages = await Promise.all((result.images || []).map(async (image: { url: string; fileName: string }) => {
         const fileResponse = await fetch(image.url); const blob = await fileResponse.blob(); return new File([blob], image.fileName, { type: blob.type });
       }));
       setImages(copiedImages);
     }
     void loadSource();
-  }, [internal, sourceRequestId]);
+  }, [internal, partnerPortalRepeat, sourceRequestId]);
 
   useEffect(() => {
     async function loadCargoTypes() {
       const { data, error: cargoTypesError } = await supabase
         .from("cargo_types")
-        .select("name")
+        .select("id, name, parent_id")
         .order("name");
       if (!cargoTypesError && data && data.length > 0) {
-        setCargoTypes(data.map((item) => item.name));
+        setCargoTypes(data as CargoTypeOption[]);
       }
     }
     void loadCargoTypes();
   }, []);
 
   useEffect(() => {
-    if (!internal) return;
+    if (!internal && !testPartnerId) return;
 
     async function checkInternalAccess() {
       const { data: authData } = await supabase.auth.getUser();
@@ -774,24 +908,43 @@ export default function RequestForm({
         .eq("id", authData.user.id)
         .single();
       const isAdmin = profile?.role === "admin";
-      const canManagePartners = isAdmin || profile?.can_access_partners === true;
+      const canManagePartners = !testPartnerId && (isAdmin || profile?.can_access_partners === true);
       setInternalCanManagePartners(canManagePartners);
       setInternalAccess(
-        isAdmin || profile?.can_access_planned_tasks === true
+        (testPartnerId ? isAdmin : isAdmin || profile?.can_access_planned_tasks === true)
           ? "allowed"
           : "denied",
       );
       if (canManagePartners) {
-        const { data: partnerRows } = await supabase
-          .from("partners")
-          .select(partnerSelect)
-          .order("display_name");
-        setPartners((partnerRows || []) as Partner[]);
+        const usageSince = new Date();
+        usageSince.setMonth(usageSince.getMonth() - 2);
+        const [{ data: partnerRows }, { data: recentRequests }] = await Promise.all([
+          supabase
+            .from("partners")
+            .select(partnerSelect)
+            .order("display_name"),
+          supabase
+            .from("transport_requests")
+            .select("partner_id")
+            .gte("created_at", usageSince.toISOString())
+            .not("partner_id", "is", null),
+        ]);
+        const usageCounts = new Map<number, number>();
+        for (const request of recentRequests || []) {
+          const partnerId = Number(request.partner_id);
+          if (!Number.isSafeInteger(partnerId)) continue;
+          usageCounts.set(partnerId, (usageCounts.get(partnerId) || 0) + 1);
+        }
+        const sortedPartners = ((partnerRows || []) as Partner[]).sort((a, b) => {
+          const usageDifference = (usageCounts.get(b.id) || 0) - (usageCounts.get(a.id) || 0);
+          return usageDifference || a.display_name.localeCompare(b.display_name, "lv");
+        });
+        setPartners(sortedPartners);
       }
     }
 
     void checkInternalAccess();
-  }, [internal]);
+  }, [internal, testPartnerId]);
 
   const previews = useMemo(
     () => images.map((file) => ({ file, url: URL.createObjectURL(file) })),
@@ -1070,6 +1223,32 @@ export default function RequestForm({
     setPickupPoint(dropoffPoint); setPickupFocus(dropoffPoint); setDropoffPoint(pickupPoint); setDropoffFocus(pickupPoint);
   };
 
+  const topCargoTypes = cargoTypes.filter((item) => item.parent_id === null);
+  const selectedCargoParent = topCargoTypes.find((item) => item.name === form.cargo_type);
+  const cargoCategories = selectedCargoParent
+    ? cargoTypes.filter((item) => item.parent_id === selectedCargoParent.id)
+    : [];
+  const selectedCargoCategory = cargoCategories.find((item) => String(item.id) === selectedCargoCategoryId);
+  const cargoWeights = selectedCargoCategory
+    ? cargoTypes.filter((item) => item.parent_id === selectedCargoCategory.id)
+    : [];
+  const resolvedCargoType = () => {
+    if (form.cargo_type === "Cits") return customCargo.trim();
+    return form.cargo_type.trim();
+  };
+  const resolvedAdditionalNotes = () => [
+    selectedCargoDetails.length ? `${cargoDetailsPrefix}${selectedCargoDetails.join("; ")}` : "",
+    form.additional_notes.trim(),
+  ].filter(Boolean).join("\n");
+  const cargoSelectionComplete = () => Boolean(
+    resolvedCargoType() && (cargoCategories.length === 0 || selectedCargoDetails.length > 0),
+  );
+  const toggleCargoDetail = (name: string) => {
+    setSelectedCargoDetails((current) => current.includes(name)
+      ? current.filter((item) => item !== name)
+      : [...current, name]);
+  };
+
   const identityComplete = (prefix: "sender" | "recipient") => {
     const type = form[`${prefix}_type`];
     return type === "company"
@@ -1100,11 +1279,7 @@ export default function RequestForm({
   const stepValid = (targetStep: number): boolean => {
     if (targetStep === 1) {
       if (isPartnerRequest) {
-        return Boolean(
-          form.cargo_type === "Cits"
-            ? customCargo.trim()
-            : form.cargo_type.trim(),
-        );
+        return cargoSelectionComplete();
       }
       return Boolean(
         identityComplete("sender") &&
@@ -1115,9 +1290,7 @@ export default function RequestForm({
                 form.recipient_phone_code,
                 form.recipient_phone,
               ))) &&
-          (form.cargo_type === "Cits"
-            ? customCargo.trim()
-            : form.cargo_type.trim()),
+          cargoSelectionComplete(),
       );
     }
     if (targetStep === 2) {
@@ -1152,7 +1325,7 @@ export default function RequestForm({
         if (!recipientSameAsSender && !identityComplete("recipient")) issues.push("saņēmējs");
         if (!recipientSameAsSender && !isValidPhone(form.recipient_phone_code, form.recipient_phone)) issues.push("saņēmēja tālrunis");
       }
-      if (!(form.cargo_type === "Cits" ? customCargo.trim() : form.cargo_type.trim())) issues.push("kravas veids");
+      if (!cargoSelectionComplete()) issues.push(cargoCategories.length ? "tehnikas vienība un svars" : "kravas veids");
     }
     if (targetStep >= 2) {
       if (!form.pickup_contact_name.trim()) issues.push("uzkraušanas kontaktpersona");
@@ -1375,6 +1548,68 @@ export default function RequestForm({
     setImages((current) => [...current, ...compressed]);
   };
 
+  const imageInputs = (
+    <>
+      <div className="grid grid-cols-2 gap-2">
+        <label className="image-upload-button">
+          <Camera size={22} />
+          Uzņemt foto
+          <input type="file" accept="image/*" capture="environment" className="hidden" onChange={(event) => { void addImages(event.target.files); event.target.value = ""; }} />
+        </label>
+        <label className="image-upload-button">
+          <ImagePlus size={22} />
+          Pievienot attēlus
+          <input type="file" accept="image/*" multiple className="hidden" onChange={(event) => { void addImages(event.target.files); event.target.value = ""; }} />
+        </label>
+      </div>
+      {previews.length > 0 && (
+        <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-4">
+          {previews.map(({ url }, index) => (
+            <div key={url} className="relative aspect-square overflow-hidden rounded-lg">
+              <Image src={url} alt="" fill unoptimized className="object-cover" />
+              <button type="button" onClick={() => setImages((current) => current.filter((_, itemIndex) => itemIndex !== index))} className="absolute right-1 top-1 rounded-full bg-red-600 p-1 text-white" aria-label="Dzēst attēlu">
+                <Trash2 size={14} />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  );
+
+  const saveDraft = async () => {
+    if (!partnerPortal) return;
+    setDraftSaving(true);
+    setError("");
+    const { data } = await supabase.auth.getSession();
+    const response = await fetch("/api/partner-portal/drafts", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${data.session?.access_token || ""}`,
+      },
+      body: JSON.stringify({
+        id: partnerDraftId,
+        payload: {
+          form,
+          pickupPoint,
+          dropoffPoint,
+          additionalDropoffs,
+          customCargo,
+          selectedCargoDetails,
+          recipientSameAsSender,
+        },
+      }),
+    });
+    const result = await response.json();
+    setDraftSaving(false);
+    if (!response.ok) {
+      setError(result.error || "Melnrakstu neizdevās saglabāt.");
+      return;
+    }
+    window.location.href = "/partner-portal";
+  };
+
   const submit = async () => {
     if (!dropoffNotBeforePickup()) {
       setError("Izkraušanas datums un laiks nevar būt agrāks par uzkraušanu.");
@@ -1423,8 +1658,8 @@ export default function RequestForm({
         : `${form.recipient_phone_code}${phoneDigits(form.recipient_phone)}`,
       pickup_contact_phone: `${form.pickup_contact_phone_code}${phoneDigits(form.pickup_contact_phone)}`,
       dropoff_contact_phone: `${form.dropoff_contact_phone_code}${phoneDigits(form.dropoff_contact_phone)}`,
-      cargo_type:
-        form.cargo_type === "Cits" ? customCargo.trim() : form.cargo_type,
+      cargo_type: resolvedCargoType(),
+      additional_notes: resolvedAdditionalNotes(),
       pickup_lat: pickupPoint.lat,
       pickup_lng: pickupPoint.lng,
       dropoff_lat: dropoffPoint.lat,
@@ -1443,8 +1678,12 @@ export default function RequestForm({
       })),
     };
     const body = new FormData();
-    if (internal) {
+    if (testPartnerId) {
+      body.set("test_partner_id", String(testPartnerId));
+    } else if (internal) {
       body.set("mode", "internal");
+    } else if (partnerPortal) {
+      body.set("mode", "partner_portal");
     } else if (isPartnerRequest) {
       body.set("partner_token", token);
     } else {
@@ -1453,23 +1692,33 @@ export default function RequestForm({
     body.set("payload", JSON.stringify(payload));
     images.forEach((file) => body.append("images", file));
 
-    const { data: sessionData } = internal
+    const { data: sessionData } = internal || testPartnerId || partnerPortal
       ? await supabase.auth.getSession()
       : { data: { session: null } };
-    const response = await fetch("/api/transport-requests", {
+    const response = await fetch(
+      testPartnerId ? "/api/admin/partner-portal/test-requests" : "/api/transport-requests",
+      {
       method: "POST",
-      headers: internal
+      headers: internal || testPartnerId || partnerPortal
         ? {
             Authorization: `Bearer ${sessionData.session?.access_token || ""}`,
           }
         : undefined,
       body,
-    });
+      },
+    );
     const result = await response.json();
     setSubmitting(false);
     if (!response.ok) {
       setError(result.error || "Pieteikumu neizdevās nosūtīt.");
       return;
+    }
+    if (partnerPortal && partnerDraftId) {
+      const { data } = await supabase.auth.getSession();
+      await fetch(`/api/partner-portal/drafts/${partnerDraftId}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${data.session?.access_token || ""}` },
+      });
     }
     setSubmitted(true);
   };
@@ -1506,19 +1755,21 @@ export default function RequestForm({
 
   if (submitted) {
     return (
-      <div ref={successTopRef} className="mx-auto max-w-lg scroll-mt-4 rounded-2xl bg-white p-8 text-center shadow">
+      <div className={partnerPortal ? "fixed inset-0 z-[1000] flex items-center justify-center bg-black/55 p-4" : ""}>
+      <div ref={successTopRef} className="mx-auto w-full max-w-lg scroll-mt-4 rounded-2xl bg-white p-8 text-center shadow-xl">
         <CheckCircle2 className="mx-auto text-green-600" size={56} />
         <h1 className="mt-4 text-2xl font-bold">
           Paldies, pieteikums saņemts!
         </h1>
-        {internal && (
+        {(internal || testPartnerId) && (
           <Link
-            href="/planned-tasks"
+            href={testPartnerId ? `/partner-portal/test?partnerId=${testPartnerId}` : "/planned-tasks"}
             className="mt-5 inline-flex rounded-xl bg-blue-800 px-5 py-3 font-semibold text-white"
           >
             Atgriezties
           </Link>
         )}
+      </div>
       </div>
     );
   }
@@ -1537,11 +1788,11 @@ export default function RequestForm({
             Pieteikums
           </h1>
         </div>
-        {(internal || isPartnerRequest) && (
+        {(internal || isPartnerRequest || testPartnerId) && (
           <div className="absolute right-0 top-0 flex gap-2">
           <button type="button" onClick={reverseRoute} aria-label="Samainīt uzkraušanas un izkraušanas vietas" title="Samainīt uzkraušanas un izkraušanas vietas" className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-slate-300 bg-white text-slate-700 shadow-sm"><Repeat2 size={23}/></button>
-          {internal && <Link
-            href="/planned-tasks"
+          {(internal || testPartnerId || partnerPortal) && <Link
+            href={partnerPortal ? "/partner-portal" : testPartnerId ? `/partner-portal/test?partnerId=${testPartnerId}` : "/planned-tasks"}
             aria-label="Aizvērt formu bez saglabāšanas"
             title="Aizvērt"
             className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-slate-300 bg-white text-slate-700 shadow-sm transition hover:bg-slate-100"
@@ -1870,47 +2121,22 @@ export default function RequestForm({
             </>
           )}
           <FormCard title={isPartnerRequest ? "Krava" : "Kas jāved"}>
-            <label>
+            <div className="space-y-3">
               <FieldLabel required>Kravas veids</FieldLabel>
-              {form.cargo_type === "Cits" ? (
-                <div className="flex gap-2">
-                  <input
-                    value={customCargo}
-                    onChange={(event) => setCustomCargo(event.target.value)}
-                    className="form-input"
-                    placeholder="Ierakstiet kravas veidu"
-                    maxLength={100}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      update({ cargo_type: "" });
-                      setCustomCargo("");
-                    }}
-                    className="rounded-lg border border-slate-300 px-3 text-sm"
-                  >
-                    Mainīt
-                  </button>
-                </div>
-              ) : (
-                <select
-                  value={form.cargo_type}
-                  onChange={(event) =>
-                    update({ cargo_type: event.target.value })
-                  }
-                  className="form-input"
-                >
-                  <option value="">Izvēlieties</option>
-                  {cargoTypes.map((type) => (
-                    <option key={type} value={type}>
-                      {type === "Cits" ? "Cits..." : type}
-                    </option>
-                  ))}
-                  <option value="Cits">Cits...</option>
-                </select>
-              )}
-            </label>
+              <select value={form.cargo_type} onChange={(event) => { update({ cargo_type: event.target.value }); setSelectedCargoDetails([]); setSelectedCargoCategoryId(""); setCustomCargo(""); }} className="form-input">
+                <option value="">Izvēlieties</option>
+                {topCargoTypes.map((type) => <option key={type.id} value={type.name}>{type.name}</option>)}
+                <option value="Cits">Cits...</option>
+              </select>
+              {cargoCategories.length > 0 && <div className="space-y-3 rounded-xl border border-slate-200 p-3">
+                {selectedCargoDetails.length > 0 && <div className="flex flex-wrap gap-2">{selectedCargoDetails.map((detail) => <button key={detail} type="button" onClick={() => toggleCargoDetail(detail)} className="rounded-full bg-blue-50 px-3 py-1.5 text-sm font-semibold text-blue-800">{detail} ×</button>)}</div>}
+                <label><span className="mb-1 block text-sm font-semibold text-slate-700">Tehnikas vienība</span><select value={selectedCargoCategoryId} onChange={(event) => setSelectedCargoCategoryId(event.target.value)} className="form-input"><option value="">Izvēlieties</option>{cargoCategories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label>
+                {selectedCargoCategory && <fieldset><legend className="mb-1 text-sm font-semibold text-slate-700">Precīzs svars</legend><div className="grid gap-1 sm:grid-cols-2">{cargoWeights.map((weight) => { const label = `${selectedCargoCategory.name} ${weight.name}`; return <label key={weight.id} className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-2 hover:bg-slate-50"><input type="checkbox" checked={selectedCargoDetails.includes(label)} onChange={() => toggleCargoDetail(label)} className="h-5 w-5 rounded border-slate-300 text-blue-600" /><span className="text-sm">{weight.name}</span></label>; })}{cargoWeights.length === 0 && <p className="text-sm text-slate-500">Šai vienībai svari vēl nav pievienoti.</p>}</div></fieldset>}
+              </div>}
+              {form.cargo_type === "Cits" && <input value={customCargo} onChange={(event) => setCustomCargo(event.target.value)} className="form-input" placeholder="Ierakstiet kravas veidu" maxLength={200} />}
+            </div>
             {isPartnerRequest && (
+              <>
               <label className="mt-4 block">
                 <FieldLabel>Papildu piezīmes</FieldLabel>
                 <textarea
@@ -1922,6 +2148,11 @@ export default function RequestForm({
                   maxLength={500}
                 />
               </label>
+              <div className="mt-4 border-t border-slate-200 pt-4">
+                <FieldLabel>Attēli</FieldLabel>
+                {imageInputs}
+              </div>
+              </>
             )}
           </FormCard>
 
@@ -1942,68 +2173,7 @@ export default function RequestForm({
             </FormCard>
             )}
 
-            <FormCard title="Attēli">
-              <div className="grid grid-cols-2 gap-2">
-                <label className="image-upload-button">
-                  <Camera size={22} />
-                  Uzņemt foto
-                  <input
-                    type="file"
-                    accept="image/*"
-                    capture="environment"
-                    className="hidden"
-                    onChange={(event) => {
-                      void addImages(event.target.files);
-                      event.target.value = "";
-                    }}
-                  />
-                </label>
-                <label className="image-upload-button">
-                  <ImagePlus size={22} />
-                  Pievienot attēlus
-                  <input
-                    type="file"
-                    accept="image/*"
-                    multiple
-                    className="hidden"
-                    onChange={(event) => {
-                      void addImages(event.target.files);
-                      event.target.value = "";
-                    }}
-                  />
-                </label>
-              </div>
-              {previews.length > 0 && (
-                <div className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-4">
-                  {previews.map(({ file, url }, index) => (
-                    <div
-                      key={url}
-                      className="relative aspect-square overflow-hidden rounded-lg"
-                    >
-                      <Image
-                        src={url}
-                        alt=""
-                        fill
-                        unoptimized
-                        className="object-cover"
-                      />
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setImages((current) =>
-                            current.filter((_, itemIndex) => itemIndex !== index),
-                          )
-                        }
-                        className="absolute right-1 top-1 rounded-full bg-red-600 p-1 text-white"
-                        aria-label="Dzēst attēlu"
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </FormCard>
+            {!isPartnerRequest && <FormCard title="Attēli">{imageInputs}</FormCard>}
           </div>
         </div>
       </div>
@@ -2015,6 +2185,17 @@ export default function RequestForm({
       )}
 
       <div className="mt-5 flex gap-3">
+        {partnerPortal && (
+          <button
+            type="button"
+            disabled={submitting || draftSaving}
+            onClick={() => void saveDraft()}
+            className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-3 font-semibold text-slate-800 disabled:opacity-60"
+          >
+            <Save size={18} />
+            {draftSaving ? "Saglabā..." : "Saglabāt melnrakstu"}
+          </button>
+        )}
         {step > 1 && (
           <button
             type="button"
@@ -2044,7 +2225,9 @@ export default function RequestForm({
             <Send size={18} />
             {submitting
               ? "Saglabā..."
-              : internal
+              : testPartnerId
+                ? "Nosūtīt testa pieteikumu"
+                : internal
                 ? "Izveidot braucienu"
                 : "Nosūtīt pieprasījumu"}
           </button>
@@ -2058,7 +2241,9 @@ export default function RequestForm({
           <Send size={18} />
           {submitting
             ? "Saglabā..."
-            : internal
+            : testPartnerId
+              ? "Nosūtīt testa pieteikumu"
+              : internal
               ? "Izveidot braucienu"
               : "Nosūtīt pieprasījumu"}
         </button>

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabaseServerAdmin";
 import { isValidInternationalPhone } from "@/lib/phoneInput";
 import { shortPartnerName } from "@/lib/partnerName";
+import { getPartnerPortalSession } from "@/lib/partnerPortalServer";
 
 function cleanAdditionalDropoffs(value: unknown) {
   if (!Array.isArray(value)) return [];
@@ -48,7 +49,7 @@ export async function GET(
     );
   }
 
-  const [{ data: profile }, { data: task }] = await Promise.all([
+  const [{ data: profile }, { data: task }, partnerSession] = await Promise.all([
     adminClient
       .from("profiles")
       .select("role, can_access_planned_tasks")
@@ -56,16 +57,27 @@ export async function GET(
       .single(),
     adminClient
       .from("planned_tasks")
-      .select("assignee_id, created_by, vehicle_id")
+      .select("id, status, task_log_id, assignee_id, created_by, vehicle_id")
       .eq("transport_request_id", numericId)
       .maybeSingle(),
+    getPartnerPortalSession(request),
   ]);
+
+  const { data: ownedRequest } = partnerSession
+    ? await adminClient
+        .from("transport_requests")
+        .select("id")
+        .eq("id", numericId)
+        .eq("partner_id", partnerSession.partnerId)
+        .maybeSingle()
+    : { data: null };
 
   const hasAccess =
     profile?.role === "admin" ||
     profile?.can_access_planned_tasks === true ||
     task?.assignee_id === authData.user.id ||
-    task?.created_by === authData.user.id;
+    task?.created_by === authData.user.id ||
+    Boolean(ownedRequest);
   if (!hasAccess) {
     return NextResponse.json({ error: "Nav pieejas." }, { status: 403 });
   }
@@ -118,12 +130,49 @@ export async function GET(
     }),
   );
 
+  let taskActivity = null;
+  if (
+    partnerSession &&
+    ownedRequest &&
+    task?.task_log_id &&
+    ["started", "completed"].includes(String(task.status))
+  ) {
+    const [{ data: taskLog }, { data: timers }, { data: taskImages }, { data: timeline }] = await Promise.all([
+      adminClient
+        .from("task_logs")
+        .select("id, note, start_time, end_time")
+        .eq("id", task.task_log_id)
+        .maybeSingle(),
+      adminClient
+        .from("task_timers")
+        .select("id, label, started_at, ended_at, duration_seconds")
+        .eq("task_log_id", task.task_log_id)
+        .order("started_at", { ascending: true }),
+      adminClient
+        .from("task_images")
+        .select("id, url")
+        .eq("task_log_id", task.task_log_id),
+      adminClient
+        .from("task_timeline_events")
+        .select("id, label, created_at")
+        .eq("task_log_id", task.task_log_id)
+        .order("created_at", { ascending: true }),
+    ]);
+    taskActivity = {
+      taskLog,
+      timers: timers || [],
+      images: taskImages || [],
+      timeline: timeline || [],
+    };
+  }
+
   return NextResponse.json(
     {
       request: transportRequest,
       vehicleId: task?.vehicle_id || null,
       partnerContacts: partnerContacts || [],
       images: signedImages.filter((image) => image.url),
+      taskActivity,
     },
     {
       headers: {
@@ -155,12 +204,37 @@ export async function PUT(
     return NextResponse.json({ error: "Pieteikums nav atrasts." }, { status: 404 });
   }
 
-  const { data: profile } = await adminClient
-    .from("profiles")
-    .select("role, can_access_planned_tasks")
-    .eq("id", authData.user.id)
-    .single();
-  if (profile?.role !== "admin" && profile?.can_access_planned_tasks !== true) {
+  const [{ data: profile }, partnerSession, { data: linkedTaskBeforeEdit }] = await Promise.all([
+    adminClient
+      .from("profiles")
+      .select("role, can_access_planned_tasks")
+      .eq("id", authData.user.id)
+      .single(),
+    getPartnerPortalSession(request),
+    adminClient
+      .from("planned_tasks")
+      .select("status")
+      .eq("transport_request_id", numericId)
+      .maybeSingle(),
+  ]);
+  const { data: partnerOwnedRequest } = partnerSession
+    ? await adminClient
+        .from("transport_requests")
+        .select("id")
+        .eq("id", numericId)
+        .eq("partner_id", partnerSession.partnerId)
+        .maybeSingle()
+    : { data: null };
+  const partnerMayEdit = Boolean(
+    partnerSession &&
+    partnerOwnedRequest &&
+    ["new", "planned"].includes(String(linkedTaskBeforeEdit?.status || "")),
+  );
+  if (
+    profile?.role !== "admin" &&
+    profile?.can_access_planned_tasks !== true &&
+    !partnerMayEdit
+  ) {
     return NextResponse.json({ error: "Nav tiesību rediģēt pieteikumu." }, { status: 403 });
   }
 

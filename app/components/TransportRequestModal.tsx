@@ -77,6 +77,52 @@ type RequestImage = {
   url: string;
 };
 
+type TaskActivity = {
+  taskLog: {
+    id: number;
+    note: string | null;
+    start_time: string;
+    end_time: string | null;
+  } | null;
+  timers: Array<{
+    id: string;
+    label: string;
+    started_at: string;
+    ended_at: string | null;
+    duration_seconds: number | null;
+  }>;
+  images: Array<{ id: number; url: string }>;
+  timeline: Array<{ id: string; label: string; created_at: string }>;
+};
+
+function formatActivityDate(value: string | null) {
+  if (!value) return "—";
+  return new Intl.DateTimeFormat("lv-LV", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(value));
+}
+
+function formatActivityTime(value: string) {
+  return new Intl.DateTimeFormat("lv-LV", {
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(value));
+}
+
+function formatActivityDuration(seconds: number | null, startedAt: string, endedAt: string | null, now = Date.now()) {
+  const calculated = endedAt
+    ? Math.max(0, Math.floor((new Date(endedAt).getTime() - new Date(startedAt).getTime()) / 1000))
+    : Math.max(0, Math.floor((now - new Date(startedAt).getTime()) / 1000));
+  const totalMinutes = Math.floor((seconds ?? calculated) / 60);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return hours > 0 ? `${hours} h ${minutes} min` : `${minutes} min`;
+}
+
 type PartnerContact = {
   id: number;
   name: string;
@@ -616,11 +662,13 @@ export default function TransportRequestModal({
   requestId,
   onClose,
   editable = false,
+  activityOnly = false,
   onSaved,
 }: {
   requestId: number | null;
   onClose: () => void;
   editable?: boolean;
+  activityOnly?: boolean;
   onSaved?: () => void;
 }) {
   const [transportRequest, setTransportRequest] =
@@ -631,10 +679,13 @@ export default function TransportRequestModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
-  const [cargoTypes, setCargoTypes] = useState<string[]>([]);
+  const [cargoTypes, setCargoTypes] = useState<Array<{ id: number; name: string; parent_id: number | null }>>([]);
+  const [selectedEditCargoCategoryId, setSelectedEditCargoCategoryId] = useState("");
   const [isAdmin, setIsAdmin] = useState(false);
   const [partners, setPartners] = useState<PartnerSummary[]>([]);
   const [partnerSaving, setPartnerSaving] = useState(false);
+  const [taskActivity, setTaskActivity] = useState<TaskActivity | null>(null);
+  const [activityClock, setActivityClock] = useState(() => Date.now());
 
   useEffect(() => {
     if (!requestId) return;
@@ -658,13 +709,21 @@ export default function TransportRequestModal({
       setTransportRequest(result.request as TransportRequest);
       setImages((result.images || []) as RequestImage[]);
       setPartnerContacts((result.partnerContacts || []) as PartnerContact[]);
+      setTaskActivity((result.taskActivity || null) as TaskActivity | null);
     }
 
     void load();
   }, [requestId]);
 
   useEffect(() => {
-    supabase.from("cargo_types").select("name").order("name").then(({ data }) => setCargoTypes((data || []).map((item) => item.name)));
+    if (!taskActivity?.taskLog || taskActivity.taskLog.end_time) return;
+    setActivityClock(Date.now());
+    const interval = window.setInterval(() => setActivityClock(Date.now()), 30_000);
+    return () => window.clearInterval(interval);
+  }, [taskActivity]);
+
+  useEffect(() => {
+    supabase.from("cargo_types").select("id, name, parent_id").order("name").then(({ data }) => setCargoTypes((data || []) as Array<{ id: number; name: string; parent_id: number | null }>));
   }, []);
 
   useEffect(() => {
@@ -876,7 +935,7 @@ export default function TransportRequestModal({
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-3">
       <div className="isolate max-h-[94vh] w-full max-w-6xl overflow-y-auto rounded-2xl bg-slate-50 text-slate-950 shadow-2xl">
         <div className="sticky top-0 z-20 flex items-center justify-between border-b border-slate-200 bg-white px-5 py-4">
-          <h2 className="text-xl font-bold">Pārvadājuma pieteikums</h2>
+          <h2 className="text-xl font-bold">{activityOnly ? "Darba izpilde" : "Pārvadājuma pieteikums"}</h2>
           <button
             type="button"
             onClick={onClose}
@@ -932,8 +991,21 @@ export default function TransportRequestModal({
               </div>
               <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
                 <h3 className="text-xl font-bold text-slate-900">Kravas informācija</h3>
-                <label className="block"><span className="mb-1 block text-sm font-semibold text-slate-800">Kravas veids *</span><select value={transportRequest.cargo_type} onChange={(event) => updateRequest({ cargo_type: event.target.value })} className="form-input bg-white"><option value="">Izvēlies</option>{cargoTypes.map((name) => <option key={name} value={name}>{name}</option>)}{transportRequest.cargo_type && !cargoTypes.includes(transportRequest.cargo_type) && <option value={transportRequest.cargo_type}>{transportRequest.cargo_type}</option>}</select></label>
-                <EditField label="Papildu piezīmes" value={transportRequest.additional_notes} multiline onChange={(value) => updateRequest({ additional_notes: value })} />
+                {(() => {
+                  const [selectedType, detailsText = ""] = transportRequest.cargo_type.split(":", 2);
+                  const noteLines = transportRequest.additional_notes.split("\n");
+                  const hasCargoNote = noteLines[0]?.startsWith("Krava: ");
+                  const noteDetails = hasCargoNote ? noteLines[0].slice(7) : "";
+                  const selectedDetails = (noteDetails || detailsText).split(";").map((item) => item.trim()).filter(Boolean);
+                  const plainNotes = hasCargoNote ? noteLines.slice(1).join("\n").trim() : transportRequest.additional_notes;
+                  const notesWithDetails = (next: string[], notes = plainNotes) => [next.length ? `Krava: ${next.join("; ")}` : "", notes.trim()].filter(Boolean).join("\n");
+                  const parents = cargoTypes.filter((item) => item.parent_id === null);
+                  const parent = parents.find((item) => item.name === selectedType.trim());
+                  const categories = parent ? cargoTypes.filter((item) => item.parent_id === parent.id) : [];
+                  const category = categories.find((item) => String(item.id) === selectedEditCargoCategoryId);
+                  const weights = category ? cargoTypes.filter((item) => item.parent_id === category.id) : [];
+                  return <div className="space-y-3"><label className="block"><span className="mb-1 block text-sm font-semibold text-slate-800">Kravas veids *</span><select value={selectedType.trim()} onChange={(event) => { updateRequest({ cargo_type: event.target.value, additional_notes: plainNotes }); setSelectedEditCargoCategoryId(""); }} className="form-input bg-white"><option value="">Izvēlies</option>{parents.map((item) => <option key={item.id} value={item.name}>{item.name}</option>)}</select></label>{categories.length > 0 && <div className="space-y-3 rounded-xl border border-slate-200 p-3">{selectedDetails.length > 0 && <div className="flex flex-wrap gap-2">{selectedDetails.map((item) => <span key={item} className="rounded-full bg-blue-50 px-3 py-1 text-sm text-blue-800">{item}</span>)}</div>}<select value={selectedEditCargoCategoryId} onChange={(event) => setSelectedEditCargoCategoryId(event.target.value)} className="form-input bg-white"><option value="">Izvēlies tehnikas vienību</option>{categories.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>{category && <div className="grid gap-1 sm:grid-cols-2">{weights.map((weight) => { const detail = `${category.name} ${weight.name}`; return <label key={weight.id} className="flex items-center gap-2 rounded-lg px-2 py-2"><input type="checkbox" checked={selectedDetails.includes(detail)} onChange={() => { const next = selectedDetails.includes(detail) ? selectedDetails.filter((item) => item !== detail) : [...selectedDetails, detail]; updateRequest({ cargo_type: selectedType.trim(), additional_notes: notesWithDetails(next) }); }} className="h-5 w-5 rounded" /><span className="text-sm">{weight.name}</span></label>; })}</div>}</div>}<EditField label="Papildu piezīmes" value={plainNotes} multiline onChange={(value) => updateRequest({ additional_notes: notesWithDetails(selectedDetails, value) })} /></div>;
+                })()}
               </section>
               <div className="sticky bottom-0 z-20 flex flex-wrap justify-end gap-2 border-t border-slate-200 bg-slate-50 py-3">
                 <button type="button" onClick={reverseRoute} aria-label="Apgriezt maršrutu" title="Apgriezt maršrutu" className="rounded-lg border border-slate-400 p-3 text-slate-800">
@@ -953,6 +1025,8 @@ export default function TransportRequestModal({
 
           {transportRequest && !editable && (
             <>
+              {!activityOnly && (
+              <>
               <div className="grid gap-4 md:grid-cols-2">
                 <PartySection
                   title="Pasūtītājs"
@@ -1044,6 +1118,64 @@ export default function TransportRequestModal({
                       </a>
                     ))}
                   </div>
+                </section>
+              )}
+              </>
+              )}
+
+              {taskActivity && (
+                <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                  <h3 className="text-xl font-bold text-slate-900">Darba izpilde</h3>
+                  {taskActivity.taskLog && (
+                    <ReadonlyField
+                      label="Darbs"
+                      value={`${formatActivityTime(taskActivity.taskLog.start_time)}–${taskActivity.taskLog.end_time ? formatActivityTime(taskActivity.taskLog.end_time) : "notiek"} · ${formatActivityDuration(null, taskActivity.taskLog.start_time, taskActivity.taskLog.end_time, activityClock)}`}
+                    />
+                  )}
+                  {taskActivity.taskLog?.note?.trim() && (
+                    <div>
+                      <h4 className="mb-2 font-semibold text-slate-900">Pieraksti</h4>
+                      <p className="whitespace-pre-wrap rounded-xl bg-slate-50 p-3 text-sm text-slate-700">{taskActivity.taskLog.note}</p>
+                    </div>
+                  )}
+                  {taskActivity.timers.length > 0 && (
+                    <div>
+                      <h4 className="mb-2 font-semibold text-slate-900">Taimeri</h4>
+                      <div className="space-y-2">
+                        {taskActivity.timers.map((timer) => (
+                          <div key={timer.id} className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 px-3 py-2 text-sm">
+                            <span>{timer.label}</span>
+                            <strong>{formatActivityDuration(timer.duration_seconds, timer.started_at, timer.ended_at)}</strong>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {taskActivity.timeline.length > 0 && (
+                    <div>
+                      <h4 className="mb-2 font-semibold text-slate-900">Darbību vēsture</h4>
+                      <div className="space-y-2 text-sm text-slate-700">
+                        {taskActivity.timeline.map((entry) => (
+                          <div key={entry.id} className="flex items-center justify-between gap-3">
+                            <span>{entry.label}</span>
+                            <span>{formatActivityDate(entry.created_at)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {taskActivity.images.length > 0 && (
+                    <div>
+                      <h4 className="mb-2 font-semibold text-slate-900">Darba attēli</h4>
+                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4">
+                        {taskActivity.images.map((image) => (
+                          <a key={image.id} href={image.url} target="_blank" rel="noreferrer" className="relative aspect-square overflow-hidden rounded-lg">
+                            <Image src={image.url} alt="Darba attēls" fill unoptimized className="object-cover" />
+                          </a>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </section>
               )}
             </>
