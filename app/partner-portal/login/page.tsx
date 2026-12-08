@@ -20,7 +20,9 @@ export default function PartnerLoginPage() {
       setMessage("Parole ir nomainīta. Tagad vari pieslēgties ar jauno paroli.");
       window.history.replaceState({}, "", "/partner-portal/login");
     } else if (params.get("verified") === "1") {
-      setMessage("E-pasts apstiprināts. Tagad vari pieslēgties.");
+      const hash = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+      if (hash.get("error") || hash.get("error_code")) setError("Apstiprinājuma saite nav derīga vai tai beidzies termiņš. Sazinies ar AB Buss, lai saņemtu jaunu.");
+      else setMessage("E-pasts apstiprināts. Tagad vari pieslēgties.");
       window.history.replaceState({}, "", "/partner-portal/login");
     }
   }, []);

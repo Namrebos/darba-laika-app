@@ -67,11 +67,15 @@ export async function POST(request: NextRequest) {
     .eq("id", claimedInvitation.id)
     .eq("used_at", now);
 
-  // Supabase nosūta apstiprinājuma vēstuli (veidne "Invite user"). Tas strādā arī tad,
-  // ja publiskā pierakstīšanās ir izslēgta. Kamēr e-pasts nav apstiprināts, ielogoties nevar.
-  const { data: created, error: createError } = await client.auth.admin.inviteUserByEmail(email, {
-    redirectTo: `${request.nextUrl.origin}/partner-portal/login?verified=1`,
-    data: { display_name: partner?.display_name || "Partneris", account_type: "partner" },
+  // Vispirms izveido lietotāju ar paroli (vēl neapstiprinātu), tad Supabase nosūta
+  // apstiprinājuma vēstuli (veidne "Invite user"). Paroli nedrīkst mainīt pēc vēstules
+  // nosūtīšanas, jo tas padara vēstules saiti nederīgu. Strādā arī ar izslēgtu signup.
+  const metadata = { display_name: partner?.display_name || "Partneris", account_type: "partner" };
+  const { data: created, error: createError } = await client.auth.admin.createUser({
+    email,
+    password,
+    email_confirm: false,
+    user_metadata: metadata,
   });
   if (createError || !created.user) {
     await releaseInvitation();
@@ -81,11 +85,14 @@ export async function POST(request: NextRequest) {
         : "Kontu neizdevās izveidot.",
     }, { status: 400 });
   }
-  const { error: passwordError } = await client.auth.admin.updateUserById(created.user.id, { password });
-  if (passwordError) {
+  const { error: inviteError } = await client.auth.admin.inviteUserByEmail(email, {
+    redirectTo: `${request.nextUrl.origin}/partner-portal/login?verified=1`,
+    data: metadata,
+  });
+  if (inviteError) {
     await client.auth.admin.deleteUser(created.user.id);
     await releaseInvitation();
-    return NextResponse.json({ error: "Paroli neizdevās saglabāt. Mēģini vēlreiz." }, { status: 400 });
+    return NextResponse.json({ error: "Apstiprinājuma vēstuli neizdevās nosūtīt. Mēģini vēlreiz." }, { status: 500 });
   }
   const userId = created.user.id;
 
