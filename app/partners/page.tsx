@@ -416,7 +416,7 @@ export default function PartnersPage() {
     const url = `${window.location.origin}/partner-portal/login`;
     try {
       await navigator.clipboard.writeText(url);
-      setToastMessage("Partnera login saite nokopēta.");
+      setToastMessage("Partnera portāla saite nokopēta");
     } catch {
       window.prompt("Nokopē partnera login saiti:", url);
     }
