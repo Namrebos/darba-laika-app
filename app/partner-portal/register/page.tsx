@@ -50,7 +50,7 @@ function RegisterForm() {
         {loading ? "Izveido kontu..." : "Izveidot kontu"}
       </button>
       {error && <p className="text-sm text-red-600">{error}</p>}
-      {done && <p className="rounded-lg bg-green-50 p-3 text-sm text-green-700">Konts izveidots. <Link href="/partner-portal/login" className="font-semibold underline">Ienāc portālā</Link> ar savu e-pastu un paroli.</p>}
+      {done && <p className="rounded-lg bg-green-50 p-3 text-sm text-green-700">Konts izveidots. Atver e-pastā saņemto vēstuli un apstiprini adresi. Pēc tam <Link href="/partner-portal/login" className="font-semibold underline">ienāc portālā</Link> ar savu e-pastu un paroli.</p>}
     </form>
   );
 }
