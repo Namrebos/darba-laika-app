@@ -648,6 +648,7 @@ export default function RequestForm({
   const [customCargo, setCustomCargo] = useState("");
   const [selectedCargoDetails, setSelectedCargoDetails] = useState<string[]>([]);
   const [pickerCategoryId, setPickerCategoryId] = useState("");
+  const [pendingCargoIndex, setPendingCargoIndex] = useState<number | null>(null);
   const [customWeightOpen, setCustomWeightOpen] = useState(false);
   const [customWeightInput, setCustomWeightInput] = useState("");
   const [customCargoWeights, setCustomCargoWeights] = useState<CustomCargoWeight[]>([]);
@@ -1238,11 +1239,7 @@ export default function RequestForm({
     if (form.cargo_type === "Cits") return customCargo.trim();
     return form.cargo_type.trim();
   };
-  // Ja tehnika izvēlēta, bet svars vēl nav izvēlēts, to uzskata par "Bez svara".
-  const effectiveCargoDetails = () => [
-    ...selectedCargoDetails.filter(Boolean),
-    ...(pickerCategory ? [pickerCategory.name] : []),
-  ];
+  const effectiveCargoDetails = () => selectedCargoDetails.filter(Boolean);
   const resolvedAdditionalNotes = () => [
     effectiveCargoDetails().length ? `${cargoDetailsPrefix}${effectiveCargoDetails().join("; ")}` : "",
     form.additional_notes.trim(),
@@ -1250,9 +1247,9 @@ export default function RequestForm({
   const cargoSelectionComplete = () => Boolean(
     resolvedCargoType() && (cargoCategories.length === 0 || effectiveCargoDetails().length > 0),
   );
-  // Izvēlētā tehnika ir birkas augšā ("Ekskavators" vai "Ekskavators 3.0T").
-  // Izvēlies tehniku un vienu svaru (vai "Bez svara"), birka parādās uzreiz,
-  // un izvēle sākas no jauna. Tā var pievienot vairākas, arī vienādas.
+  // Izvēlētā tehnika ir birkas augšā. Izvēloties tehniku, birka "Ekskavators"
+  // parādās uzreiz; izvēloties svaru, tā kļūst par "Ekskavators 3.0T", un
+  // izvēle sākas no jauna. Svars nav obligāts. Var pievienot vairākas, arī vienādas.
   const pickerCategory = cargoCategories.find((item) => String(item.id) === pickerCategoryId);
   const weightsForCategory = (category: CargoTypeOption) => [
     ...cargoTypes.filter((item) => item.parent_id === category.id).map((item) => item.name),
@@ -1260,15 +1257,35 @@ export default function RequestForm({
   ];
   const resetCargoPicker = () => {
     setPickerCategoryId("");
+    setPendingCargoIndex(null);
     setCustomWeightOpen(false);
     setCustomWeightInput("");
   };
-  const addCargoDetail = (category: CargoTypeOption, weight = "") => {
-    setSelectedCargoDetails((current) => [...current, weight ? `${category.name} ${weight}` : category.name]);
+  const pickCargoCategory = (categoryId: string) => {
+    const category = cargoCategories.find((item) => String(item.id) === categoryId);
+    setCustomWeightOpen(false);
+    setCustomWeightInput("");
+    if (!category) {
+      setPickerCategoryId("");
+      setPendingCargoIndex(null);
+      return;
+    }
+    setPickerCategoryId(categoryId);
+    // Katra tehnikas izvēle pievieno jaunu birku (iepriekšējā paliek bez svara).
+    setPendingCargoIndex(selectedCargoDetails.length);
+    setSelectedCargoDetails((current) => [...current, category.name]);
+  };
+  const addCargoDetail = (category: CargoTypeOption, weight: string) => {
+    const label = `${category.name} ${weight}`;
+    setSelectedCargoDetails((current) => pendingCargoIndex !== null && pendingCargoIndex < current.length
+      ? current.map((item, index) => index === pendingCargoIndex ? label : item)
+      : [...current, label]);
     resetCargoPicker();
   };
   const removeCargoDetail = (index: number) => {
     setSelectedCargoDetails((current) => current.filter((_, itemIndex) => itemIndex !== index));
+    if (pendingCargoIndex === index) resetCargoPicker();
+    else if (pendingCargoIndex !== null && index < pendingCargoIndex) setPendingCargoIndex(pendingCargoIndex - 1);
   };
   const addCustomWeight = (category: CargoTypeOption) => {
     const name = customWeightInput.trim().replace(/\s+/g, " ").replace(/(\d),(\d)/g, "$1.$2").slice(0, 30);
@@ -2167,8 +2184,8 @@ export default function RequestForm({
               </select>
               {cargoCategories.length > 0 && <div className="space-y-3 rounded-xl border border-slate-200 p-3">
                 {selectedCargoDetails.some(Boolean) && <div className="flex flex-wrap gap-2">{selectedCargoDetails.map((detail, index) => detail && <button key={`${detail}-${index}`} type="button" onClick={() => removeCargoDetail(index)} className="rounded-full bg-blue-50 px-3 py-1.5 text-sm font-semibold text-blue-800" aria-label={`Noņemt ${detail}`}>{detail} ×</button>)}</div>}
-                <label><span className="mb-1 block text-sm font-semibold text-slate-700">{selectedCargoDetails.some(Boolean) ? "Pievienot vēl tehniku" : "Tehnikas vienība"}</span><select value={pickerCategoryId} onChange={(event) => { setPickerCategoryId(event.target.value); setCustomWeightOpen(false); setCustomWeightInput(""); }} className="form-input"><option value="">Izvēlieties</option>{cargoCategories.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-                {pickerCategory && <fieldset><legend className="mb-1 text-sm font-semibold text-slate-700">Precīzs svars</legend><div className="grid gap-1 sm:grid-cols-2"><label className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-2 hover:bg-slate-50"><input type="checkbox" checked={false} onChange={() => addCargoDetail(pickerCategory)} className="h-5 w-5 rounded border-slate-300 text-blue-600" /><span className="text-sm">Bez svara</span></label>{weightsForCategory(pickerCategory).map((option) => <label key={option} className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-2 hover:bg-slate-50"><input type="checkbox" checked={false} onChange={() => addCargoDetail(pickerCategory, option)} className="h-5 w-5 rounded border-slate-300 text-blue-600" /><span className="text-sm">{option}</span></label>)}<label className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-2 hover:bg-slate-50"><input type="checkbox" checked={customWeightOpen} onChange={() => { setCustomWeightOpen((open) => !open); setCustomWeightInput(""); }} className="h-5 w-5 rounded border-slate-300 text-blue-600" /><span className="text-sm">Cits</span></label></div>{customWeightOpen && <div className="mt-2 flex gap-2"><input value={customWeightInput} onChange={(event) => setCustomWeightInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addCustomWeight(pickerCategory); } }} className="form-input flex-1" placeholder="Ierakstiet svaru, piem., 4T" maxLength={30} autoFocus /><button type="button" onClick={() => addCustomWeight(pickerCategory)} disabled={!customWeightInput.trim()} className="rounded-xl bg-blue-600 px-4 text-sm font-semibold text-white disabled:opacity-50">Pievienot</button></div>}</fieldset>}
+                <label><span className="mb-1 block text-sm font-semibold text-slate-700">{selectedCargoDetails.some(Boolean) && pendingCargoIndex === null ? "Pievienot vēl tehniku" : "Tehnikas vienība"}</span><select value={pickerCategoryId} onChange={(event) => pickCargoCategory(event.target.value)} className="form-input"><option value="">Izvēlieties</option>{cargoCategories.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+                {pickerCategory && <fieldset><div className="mb-1 flex items-center justify-between gap-2"><legend className="text-sm font-semibold text-slate-700">Precīzs svars <span className="font-normal text-slate-500">(nav obligāts)</span></legend><button type="button" onClick={resetCargoPicker} className="rounded-lg px-2 py-1 text-sm font-semibold text-slate-500 hover:bg-slate-100">Gatavs</button></div><div className="grid gap-1 sm:grid-cols-2">{weightsForCategory(pickerCategory).map((option) => <label key={option} className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-2 hover:bg-slate-50"><input type="checkbox" checked={false} onChange={() => addCargoDetail(pickerCategory, option)} className="h-5 w-5 rounded border-slate-300 text-blue-600" /><span className="text-sm">{option}</span></label>)}<label className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-2 hover:bg-slate-50"><input type="checkbox" checked={customWeightOpen} onChange={() => { setCustomWeightOpen((open) => !open); setCustomWeightInput(""); }} className="h-5 w-5 rounded border-slate-300 text-blue-600" /><span className="text-sm">Cits</span></label></div>{customWeightOpen && <div className="mt-2 flex gap-2"><input value={customWeightInput} onChange={(event) => setCustomWeightInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addCustomWeight(pickerCategory); } }} className="form-input flex-1" placeholder="Ierakstiet svaru, piem., 4T" maxLength={30} autoFocus /><button type="button" onClick={() => addCustomWeight(pickerCategory)} disabled={!customWeightInput.trim()} className="rounded-xl bg-blue-600 px-4 text-sm font-semibold text-white disabled:opacity-50">Pievienot</button></div>}</fieldset>}
               </div>}
               {form.cargo_type === "Cits" && <input value={customCargo} onChange={(event) => setCustomCargo(event.target.value)} className="form-input" placeholder="Ierakstiet kravas veidu" maxLength={200} />}
             </div>
