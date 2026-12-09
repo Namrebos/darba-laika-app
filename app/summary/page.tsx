@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabaseClient";
 import { format } from "date-fns";
 import { Search, X } from "lucide-react";
+import { matchesSearch } from "@/lib/searchMatch";
 import Calendar from "./Calendar";
 import DayModal from "./DayModal";
 import MonthlySummary from "./MonthlySummary";
@@ -310,7 +311,7 @@ export default function SummaryPage() {
         .join(" ")
         .toLocaleLowerCase("lv-LV");
 
-      return !query || searchableText.includes(query);
+      return !query || matchesSearch(searchableText, query);
     });
   }, [searchMonth, searchQuery, searchableTasks]);
 
