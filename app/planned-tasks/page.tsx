@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import UnifiedTransportRequestForm from "@/app/components/UnifiedTransportRequestForm";
 import { addPhotoTimestamp } from "@/lib/addPhotoTimestamp";
+import { shortAddress } from "@/lib/addressDisplay";
 import { supabase } from "@/lib/supabaseClient";
 
 type PlannedStatus = "new" | "planned" | "started" | "completed" | "canceled";
@@ -211,14 +212,6 @@ function notePreview(value: string) {
   return symbols.length > 30
     ? `${symbols.slice(0, 30).join("")}...`
     : symbols.join("");
-}
-
-function addressLocality(value: string) {
-  const parts = value.split(",").map((part) => part.trim()).filter(Boolean);
-  const postalIndex = parts.findIndex((part) => /\bLV-?\d{4}\b/i.test(part));
-  const candidates = (postalIndex > 0 ? parts.slice(0, postalIndex) : parts)
-    .filter((part) => !/^latvija$/i.test(part));
-  return candidates.at(-1) || value.trim();
 }
 
 function receivedAtLabel(value: string) {
@@ -1701,8 +1694,12 @@ export default function PlannedTasksPage() {
               : null;
             const plannedDate = request?.pickup_date || task.scheduled_date;
             const route = request
-              ? `${addressLocality(request.pickup_address)}–${addressLocality(request.dropoff_address)}`
+              ? `${shortAddress(request.pickup_address)} – ${shortAddress(request.dropoff_address)}`
               : "";
+            const isToday = plannedDate === todayInRiga();
+            const dateClass = isToday
+              ? "font-bold text-zinc-900 dark:text-white"
+              : undefined;
 
             return (
             <article
@@ -1735,15 +1732,15 @@ export default function PlannedTasksPage() {
                           {plannedDate && (
                             <span className="inline-flex items-center gap-1.5">
                               <CalendarDays size={16} className="text-blue-600 dark:text-blue-400" />
-                              <span>
+                              <span className={dateClass}>
                                 {shortDateLabel(plannedDate)}
                                 {task.scheduled_time ? ` ${task.scheduled_time.slice(0, 5)}` : ""}
                               </span>
                             </span>
                           )}
-                          <span className="flex min-w-0 items-center gap-1.5">
-                            <Route size={16} className="shrink-0 text-blue-600 dark:text-blue-400" />
-                            <span className="truncate">{route}</span>
+                          <span className="flex min-w-0 items-start gap-1.5">
+                            <Route size={16} className="mt-0.5 shrink-0 text-blue-600 dark:text-blue-400" />
+                            <span className="min-w-0 break-words">{route}</span>
                           </span>
                           <span className="flex min-w-0 items-center gap-1.5">
                             <Truck size={16} className="shrink-0 text-blue-600 dark:text-blue-400" />
@@ -1759,7 +1756,7 @@ export default function PlannedTasksPage() {
                           {plannedDate && (
                             <span className="inline-flex items-center gap-1.5">
                               <CalendarDays size={16} className="text-blue-600 dark:text-blue-400" />
-                              <span>
+                              <span className={dateClass}>
                                 {shortDateLabel(plannedDate)}
                                 {task.scheduled_time ? ` ${task.scheduled_time.slice(0, 5)}` : ""}
                               </span>
