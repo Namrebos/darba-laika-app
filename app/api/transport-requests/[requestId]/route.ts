@@ -1,3 +1,4 @@
+import { buildTaskNote } from "@/lib/cargoNote";
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabaseServerAdmin";
 import { isValidInternationalPhone } from "@/lib/phoneInput";
@@ -354,7 +355,7 @@ export async function PUT(
     const partnerDisplayName = String(partner?.display_name || "").trim();
     if (partnerDisplayName) taskTitle = partnerDisplayName;
   }
-  const taskNote = [text("cargo_type"), text("additional_notes")].filter(Boolean).join("\n");
+  const taskNote = buildTaskNote(text("cargo_type"), text("additional_notes"));
   const { data: linkedTask } = await adminClient
     .from("planned_tasks")
     .update({
