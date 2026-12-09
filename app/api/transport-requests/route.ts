@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabaseServerAdmin";
 import { isValidInternationalPhone } from "@/lib/phoneInput";
 import { shortPartnerName } from "@/lib/partnerName";
+import { buildTaskNote } from "@/lib/cargoNote";
 
 const allowedTypes = new Set([
   "image/jpeg",
@@ -457,6 +458,13 @@ export async function POST(request: NextRequest) {
       { error: "Brauciens izveidots, bet saņēmēja datus neizdevās saglabāt." },
       { status: 500 },
     );
+  }
+
+  if (submission.planned_task_id) {
+    await adminClient
+      .from("planned_tasks")
+      .update({ note: buildTaskNote(String(safePayload.cargo_type || ""), String(safePayload.additional_notes || "")) })
+      .eq("id", submission.planned_task_id);
   }
 
   if (taskDisplayName) {
