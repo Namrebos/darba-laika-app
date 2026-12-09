@@ -53,7 +53,7 @@ async function saveCustomCargoWeights(
   for (const entry of value.slice(0, 5)) {
     const item = (entry || {}) as Record<string, unknown>;
     const categoryId = Number(item.category_id);
-    const name = cleanText(item.name, 30).replace(/\s+/g, " ");
+    const name = cleanText(item.name, 30).replace(/\s+/g, " ").replace(/(\d),(\d)/g, "$1.$2");
     if (!Number.isSafeInteger(categoryId) || categoryId <= 0 || !name) continue;
     const { data: category } = await adminClient
       .from("cargo_types")
