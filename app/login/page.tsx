@@ -16,10 +16,20 @@ export default function LoginPage() {
     setMessage('')
 
     if (mode === 'login') {
-      const { error } = await supabase.auth.signInWithPassword({ email, password })
+      const { data, error } = await supabase.auth.signInWithPassword({ email, password })
       if (error) {
         setMessage('❌ Neizdevās ielogoties')
       } else {
+        const { data: profile } = await supabase
+          .from('profiles')
+          .select('is_partner')
+          .eq('id', data.user.id)
+          .maybeSingle()
+        if (profile?.is_partner === true) {
+          await supabase.auth.signOut()
+          setMessage('❌ Šis ir partnera konts. Ienāc partneru portālā: /partner-portal/login')
+          return
+        }
         router.push('/')
       }
     } else if (mode === 'reset') {
