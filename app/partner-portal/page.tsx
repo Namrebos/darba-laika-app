@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { matchesSearch } from "@/lib/searchMatch";
 import { ArrowUpDown, CalendarDays, CalendarRange, ChevronDown, House, Laptop, MapPin, Menu, Moon, Pencil, Plus, Power, Repeat2, Search, Sun, Trash2, TriangleAlert, Truck, UserRound, X } from "lucide-react";
 import UnifiedTransportRequestForm from "@/app/components/UnifiedTransportRequestForm";
 import PartnerProfileForm, { type PortalPartner } from "@/app/partner-portal/PartnerProfileForm";
@@ -243,9 +244,10 @@ export default function PartnerPortalPage() {
         : items.filter((item) => (linkedTask(item)?.status || "new") === overviewFilter);
     const searched = !normalizedSearch ? statusFiltered : statusFiltered.filter((item) => {
       const status = linkedTask(item)?.status || "new";
-      return [item.cargo_type, item.additional_notes, item.pickup_address, item.dropoff_address, item.pickup_date, item.pickup_time, statusLabels[status]]
+      const searchableText = [item.cargo_type, item.additional_notes, item.pickup_address, item.dropoff_address, item.pickup_date, item.pickup_time, statusLabels[status]]
         .filter(Boolean)
-        .some((value) => String(value).toLocaleLowerCase("lv").includes(normalizedSearch));
+        .join(" ");
+      return matchesSearch(searchableText, normalizedSearch);
     });
     return [...searched].sort((left, right) => {
       if (sortMode === "newest") return new Date(right.created_at).getTime() - new Date(left.created_at).getTime();
@@ -269,9 +271,10 @@ export default function PartnerPortalPage() {
         : draft.payload.selectedCargoDetails?.length
           ? `${form.cargo_type}: ${draft.payload.selectedCargoDetails.join("; ")}`
           : form.cargo_type;
-      return [cargo, form.pickup_address, form.dropoff_address, "Melnraksts"]
+      const searchableText = [cargo, form.pickup_address, form.dropoff_address, "Melnraksts"]
         .filter(Boolean)
-        .some((value) => String(value).toLocaleLowerCase("lv").includes(normalizedSearch));
+        .join(" ");
+      return matchesSearch(searchableText, normalizedSearch);
     });
     return [...searched].sort((left, right) => {
       if (sortMode === "newest") return new Date(right.updated_at).getTime() - new Date(left.updated_at).getTime();
