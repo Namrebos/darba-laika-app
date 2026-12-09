@@ -123,10 +123,15 @@ export default function RootLayout({
           can_access_planned_tasks,
           can_access_fleet,
           can_access_cargo_types,
-          can_access_partners
+          can_access_partners,
+          is_partner
         `)
         .eq("id", authData.user.id)
         .single();
+      if (profile?.is_partner === true) {
+        router.replace("/partner-portal");
+        return;
+      }
       const cached = !profile
         ? await getCachedAccess<{ role: AppRole; permissions: SectionPermissions }>(authData.user.id)
         : undefined;

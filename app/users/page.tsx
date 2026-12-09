@@ -86,6 +86,7 @@ export default function UsersPage() {
             can_access_cargo_types,
             can_access_partners
           `)
+          .eq("is_partner", false)
           .order("created_at", { ascending: true }),
         supabase.from("summary_access").select("viewer_id, owner_id"),
       ]);

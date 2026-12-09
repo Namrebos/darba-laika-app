@@ -304,6 +304,7 @@ export default function PlannedTasksPage() {
         supabase
           .from("profiles")
           .select("id, display_name, email, role, can_access_workday")
+          .eq("is_partner", false)
           .order("display_name"),
         supabase
           .from("planned_tasks")
