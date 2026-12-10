@@ -497,7 +497,7 @@ export default function PlannedTasksPage() {
       const request = task.transport_request_id
         ? requestSummaries[task.transport_request_id]
         : null;
-      return request?.pickup_date || task.scheduled_date || "";
+      return task.scheduled_date || request?.pickup_date || "";
     };
     const range =
       inboxDateScope === "all"
@@ -1830,7 +1830,7 @@ export default function PlannedTasksPage() {
             const request = task.transport_request_id
               ? requestSummaries[task.transport_request_id]
               : null;
-            const plannedDate = request?.pickup_date || task.scheduled_date;
+            const plannedDate = task.scheduled_date || request?.pickup_date;
             const route = request
               ? `${shortAddress(request.pickup_address)} – ${shortAddress(request.dropoff_address)}`
               : "";
