@@ -162,6 +162,8 @@ const defaultCargoTypes = [
 
 type CargoTypeOption = { id: number; name: string; parent_id: number | null };
 type CustomCargoWeight = { category_id: number; category_name: string; name: string };
+// Jauns tehnikas veids no "Cits": pagaidu id ir negatīvs, īsto piešķir serveris.
+type CustomCargoCategory = { temp_id: number; parent_id: number; name: string };
 
 function parseCargoValue(value: string) {
   const [type, details = ""] = value.split(":", 2);
@@ -652,6 +654,9 @@ export default function RequestForm({
   const [customWeightOpen, setCustomWeightOpen] = useState(false);
   const [customWeightInput, setCustomWeightInput] = useState("");
   const [customCargoWeights, setCustomCargoWeights] = useState<CustomCargoWeight[]>([]);
+  const [customCargoCategories, setCustomCargoCategories] = useState<CustomCargoCategory[]>([]);
+  const [customCategoryOpen, setCustomCategoryOpen] = useState(false);
+  const [customCategoryInput, setCustomCategoryInput] = useState("");
   const [cargoTypes, setCargoTypes] = useState<CargoTypeOption[]>(
     defaultCargoTypes.map((name, index) => ({ id: -(index + 1), name, parent_id: null })),
   );
@@ -740,6 +745,7 @@ export default function RequestForm({
         customCargo?: string;
         selectedCargoDetails?: string[];
         customCargoWeights?: CustomCargoWeight[];
+        customCargoCategories?: CustomCargoCategory[];
         recipientSameAsSender?: boolean;
       } | undefined;
       if (!payload) return;
@@ -752,6 +758,7 @@ export default function RequestForm({
       }
       if (Array.isArray(payload.selectedCargoDetails)) setSelectedCargoDetails(payload.selectedCargoDetails);
       if (Array.isArray(payload.customCargoWeights)) setCustomCargoWeights(payload.customCargoWeights);
+      if (Array.isArray(payload.customCargoCategories)) setCustomCargoCategories(payload.customCargoCategories);
       if (typeof payload.recipientSameAsSender === "boolean") setRecipientSameAsSender(payload.recipientSameAsSender);
     }
     void loadDraft();
@@ -1233,7 +1240,12 @@ export default function RequestForm({
   const topCargoTypes = cargoTypes.filter((item) => item.parent_id === null);
   const selectedCargoParent = topCargoTypes.find((item) => item.name === form.cargo_type);
   const cargoCategories = selectedCargoParent
-    ? cargoTypes.filter((item) => item.parent_id === selectedCargoParent.id)
+    ? [
+        ...cargoTypes.filter((item) => item.parent_id === selectedCargoParent.id),
+        ...customCargoCategories
+          .filter((item) => item.parent_id === selectedCargoParent.id)
+          .map((item) => ({ id: item.temp_id, name: item.name, parent_id: item.parent_id })),
+      ]
     : [];
   const resolvedCargoType = () => {
     if (form.cargo_type === "Cits") return customCargo.trim();
@@ -1261,8 +1273,16 @@ export default function RequestForm({
     setCustomWeightOpen(false);
     setCustomWeightInput("");
   };
-  const pickCargoCategory = (categoryId: string) => {
-    const category = cargoCategories.find((item) => String(item.id) === categoryId);
+  const pickCargoCategory = (categoryId: string, newCategory?: CargoTypeOption) => {
+    if (categoryId === "__new__") {
+      setCustomCategoryOpen(true);
+      setCustomCategoryInput("");
+      setPickerCategoryId("");
+      setPendingCargoIndex(null);
+      return;
+    }
+    setCustomCategoryOpen(false);
+    const category = newCategory || cargoCategories.find((item) => String(item.id) === categoryId);
     setCustomWeightOpen(false);
     setCustomWeightInput("");
     if (!category) {
@@ -1286,6 +1306,20 @@ export default function RequestForm({
     setSelectedCargoDetails((current) => current.filter((_, itemIndex) => itemIndex !== index));
     if (pendingCargoIndex === index) resetCargoPicker();
     else if (pendingCargoIndex !== null && index < pendingCargoIndex) setPendingCargoIndex(pendingCargoIndex - 1);
+  };
+  const addCustomCategory = () => {
+    if (!selectedCargoParent) return;
+    const name = customCategoryInput.trim().replace(/\s+/g, " ").slice(0, 60);
+    if (!name) return;
+    const existing = cargoCategories.find((item) => item.name.toLocaleLowerCase("lv") === name.toLocaleLowerCase("lv"));
+    if (existing) {
+      pickCargoCategory(String(existing.id), existing);
+      return;
+    }
+    const tempId = -1000 - customCargoCategories.length - 1;
+    const created = { id: tempId, name: name.charAt(0).toLocaleUpperCase("lv") + name.slice(1), parent_id: selectedCargoParent.id };
+    setCustomCargoCategories((current) => [...current, { temp_id: tempId, parent_id: selectedCargoParent.id, name: created.name }]);
+    pickCargoCategory(String(tempId), created);
   };
   const addCustomWeight = (category: CargoTypeOption) => {
     const name = customWeightInput.trim().replace(/\s+/g, " ").replace(/(\d),(\d)/g, "$1.$2").slice(0, 30);
@@ -1646,6 +1680,7 @@ export default function RequestForm({
           customCargo,
           selectedCargoDetails,
           customCargoWeights,
+          customCargoCategories,
           recipientSameAsSender,
         },
       }),
@@ -1711,6 +1746,9 @@ export default function RequestForm({
       additional_notes: resolvedAdditionalNotes(),
       // Jaunie svari, kurus lietotājs ierakstīja laukā "Cits" un kas joprojām ir
       // izvēlēti: serveris tos saglabā, lai nākamreiz tos var izvēlēties sarakstā.
+      custom_cargo_categories: customCargoCategories
+        .filter((item) => selectedCargoDetails.some((detail) => detail === item.name || detail.startsWith(`${item.name} `)))
+        .map(({ temp_id, parent_id, name }) => ({ temp_id, parent_id, name })),
       custom_cargo_weights: customCargoWeights
         .filter((item) => selectedCargoDetails.includes(`${item.category_name} ${item.name}`))
         .map(({ category_id, name }) => ({ category_id, name })),
@@ -2177,14 +2215,15 @@ export default function RequestForm({
           <FormCard title={isPartnerRequest ? "Krava" : "Kas jāved"}>
             <div className="space-y-3">
               <FieldLabel required>Kravas veids</FieldLabel>
-              <select value={form.cargo_type} onChange={(event) => { update({ cargo_type: event.target.value }); setSelectedCargoDetails([]); setCustomCargo(""); setCustomCargoWeights([]); resetCargoPicker(); }} className="form-input">
+              <select value={form.cargo_type} onChange={(event) => { update({ cargo_type: event.target.value }); setSelectedCargoDetails([]); setCustomCargo(""); setCustomCargoWeights([]); setCustomCargoCategories([]); setCustomCategoryOpen(false); resetCargoPicker(); }} className="form-input">
                 <option value="">Izvēlieties</option>
                 {topCargoTypes.map((type) => <option key={type.id} value={type.name}>{type.name}</option>)}
                 <option value="Cits">Cits...</option>
               </select>
               {cargoCategories.length > 0 && <div className="space-y-3 rounded-xl border border-slate-200 p-3">
                 {selectedCargoDetails.some(Boolean) && <div className="flex flex-wrap gap-2">{selectedCargoDetails.map((detail, index) => detail && <button key={`${detail}-${index}`} type="button" onClick={() => removeCargoDetail(index)} className="rounded-full bg-blue-50 px-3 py-1.5 text-sm font-semibold text-blue-800" aria-label={`Noņemt ${detail}`}>{detail} ×</button>)}</div>}
-                <label><span className="mb-1 block text-sm font-semibold text-slate-700">{selectedCargoDetails.some(Boolean) && pendingCargoIndex === null ? "Pievienot vēl tehniku" : "Tehnikas vienība"}</span><select value={pickerCategoryId} onChange={(event) => pickCargoCategory(event.target.value)} className="form-input"><option value="">Izvēlieties</option>{cargoCategories.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+                <label><span className="mb-1 block text-sm font-semibold text-slate-700">{selectedCargoDetails.some(Boolean) && pendingCargoIndex === null ? "Pievienot vēl tehniku" : "Tehnikas vienība"}</span><select value={customCategoryOpen ? "__new__" : pickerCategoryId} onChange={(event) => pickCargoCategory(event.target.value)} className="form-input"><option value="">Izvēlieties</option>{cargoCategories.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}<option value="__new__">Cits...</option></select></label>
+                {customCategoryOpen && <div className="flex gap-2"><input value={customCategoryInput} onChange={(event) => setCustomCategoryInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addCustomCategory(); } }} className="form-input flex-1" placeholder="Ierakstiet tehnikas veidu, piem., Teleskopiskais iekrāvējs" maxLength={60} autoFocus /><button type="button" onClick={addCustomCategory} disabled={!customCategoryInput.trim()} className="rounded-xl bg-blue-600 px-4 text-sm font-semibold text-white disabled:opacity-50">Pievienot</button></div>}
                 {pickerCategory && <fieldset><div className="mb-1 flex items-center justify-between gap-2"><legend className="text-sm font-semibold text-slate-700">Precīzs svars <span className="font-normal text-slate-500">(nav obligāts)</span></legend><button type="button" onClick={resetCargoPicker} className="rounded-lg px-2 py-1 text-sm font-semibold text-slate-500 hover:bg-slate-100">Gatavs</button></div><div className="grid gap-1 sm:grid-cols-2">{weightsForCategory(pickerCategory).map((option) => <label key={option} className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-2 hover:bg-slate-50"><input type="checkbox" checked={false} onChange={() => addCargoDetail(pickerCategory, option)} className="h-5 w-5 rounded border-slate-300 text-blue-600" /><span className="text-sm">{option}</span></label>)}<label className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-2 hover:bg-slate-50"><input type="checkbox" checked={customWeightOpen} onChange={() => { setCustomWeightOpen((open) => !open); setCustomWeightInput(""); }} className="h-5 w-5 rounded border-slate-300 text-blue-600" /><span className="text-sm">Cits</span></label></div>{customWeightOpen && <div className="mt-2 flex gap-2"><input value={customWeightInput} onChange={(event) => setCustomWeightInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); addCustomWeight(pickerCategory); } }} className="form-input flex-1" placeholder="Ierakstiet svaru, piem., 4T" maxLength={30} autoFocus /><button type="button" onClick={() => addCustomWeight(pickerCategory)} disabled={!customWeightInput.trim()} className="rounded-xl bg-blue-600 px-4 text-sm font-semibold text-white disabled:opacity-50">Pievienot</button></div>}</fieldset>}
               </div>}
               {form.cargo_type === "Cits" && <input value={customCargo} onChange={(event) => setCustomCargo(event.target.value)} className="form-input" placeholder="Ierakstiet kravas veidu" maxLength={200} />}
