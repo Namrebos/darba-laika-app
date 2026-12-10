@@ -4,7 +4,7 @@ import { getSupabaseAdmin } from "@/lib/supabaseServerAdmin";
 // Cik reizes katrs kravas veids, tehnikas vienība un svars izmantots
 // pieteikumos. Atgriež tikai skaitus pēc cargo_types id (bez pieteikumu datiem),
 // lai formā sarakstus var kārtot: biežāk lietotie augšā.
-export const revalidate = 600;
+export const revalidate = 86400; // skaitīšana ne biežāk kā reizi diennaktī
 
 type CargoTypeRow = { id: number; name: string; parent_id: number | null };
 
