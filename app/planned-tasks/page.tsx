@@ -211,6 +211,12 @@ function inboxDateRange(scope: InboxDateScope, chosenDate: string) {
   return { from: value, to: value };
 }
 
+function tomorrowInRiga() {
+  const tomorrow = dateFromParts(todayInRiga());
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  return dateKey(tomorrow);
+}
+
 function todayInRiga() {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: "Europe/Riga",
@@ -1829,6 +1835,7 @@ export default function PlannedTasksPage() {
               ? `${shortAddress(request.pickup_address)} – ${shortAddress(request.dropoff_address)}`
               : "";
             const isToday = plannedDate === todayInRiga();
+            const isTomorrow = plannedDate === tomorrowInRiga();
             const dateClass = isToday
               ? "font-bold text-zinc-900 dark:text-white"
               : undefined;
@@ -1901,6 +1908,15 @@ export default function PlannedTasksPage() {
                   </button>
                 ) : (
                   <div className="min-w-0 flex-1" />
+                )}
+                {(isToday || isTomorrow) && (
+                  <span
+                    className={`shrink-0 self-start rounded-md px-2 py-0.5 text-xs font-bold text-white ${
+                      isToday ? "bg-red-600" : "bg-green-600"
+                    }`}
+                  >
+                    {isToday ? "Šodien" : "Rīt"}
+                  </span>
                 )}
                 <button
                   type="button"
