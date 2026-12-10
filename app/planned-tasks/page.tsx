@@ -211,6 +211,12 @@ function inboxDateRange(scope: InboxDateScope, chosenDate: string) {
   return { from: value, to: value };
 }
 
+function weekdayLabel(value: string) {
+  return new Intl.DateTimeFormat("lv-LV", { weekday: "long" }).format(
+    dateFromParts(value),
+  );
+}
+
 function tomorrowInRiga() {
   const tomorrow = dateFromParts(todayInRiga());
   tomorrow.setDate(tomorrow.getDate() + 1);
@@ -279,6 +285,16 @@ export default function PlannedTasksPage() {
   const [partnerNames, setPartnerNames] = useState<Record<number, string>>({});
   const [selectedDate, setSelectedDate] = useState(todayInRiga());
   const [dayDatePicking, setDayDatePicking] = useState(false);
+  const [dayWeekMode, setDayWeekMode] = useState(false);
+  const dayRange = useMemo(
+    () =>
+      dayWeekMode
+        ? inboxDateRange("week", selectedDate)
+        : { from: selectedDate, to: selectedDate },
+    [dayWeekMode, selectedDate],
+  );
+  const inDayRange = (date: string | null) =>
+    Boolean(date) && date! >= dayRange.from && date! <= dayRange.to;
   const [selectedEmployeeId, setSelectedEmployeeId] = useState("");
   const [dayTab, setDayTab] = useState<DayTab>("planned");
   const [inboxTab, setInboxTab] = useState<InboxTab>("planned");
@@ -580,7 +596,7 @@ export default function PlannedTasksPage() {
   const employeeProfiles = useMemo(() => {
     const assignedEmployeeIds = new Set(
       tasks
-        .filter((task) => task.scheduled_date === selectedDate)
+        .filter((task) => inDayRange(task.scheduled_date))
         .map((task) => task.assignee_id),
     );
 
@@ -589,7 +605,7 @@ export default function PlannedTasksPage() {
         assignedEmployeeIds.has(profile.id) &&
         (profile.role === "admin" || profile.can_access_workday === true),
     );
-  }, [profiles, selectedDate, tasks]);
+  }, [profiles, dayRange, tasks]);
 
   useEffect(() => {
     if (
@@ -614,17 +630,21 @@ export default function PlannedTasksPage() {
     return tasks
       .filter(
         (task) =>
-          task.scheduled_date === selectedDate &&
+          inDayRange(task.scheduled_date) &&
           task.assignee_id === selectedEmployeeId &&
           statuses.includes(task.status),
       )
-      .sort((a, b) => a.position - b.position);
-  }, [dayTab, selectedDate, selectedEmployeeId, tasks]);
+      .sort(
+        (a, b) =>
+          (a.scheduled_date || "").localeCompare(b.scheduled_date || "") ||
+          a.position - b.position,
+      );
+  }, [dayTab, dayRange, selectedEmployeeId, tasks]);
 
   const dayCounts = useMemo(() => {
     const dayTasks = tasks.filter(
       (task) =>
-        task.scheduled_date === selectedDate &&
+        inDayRange(task.scheduled_date) &&
         task.assignee_id === selectedEmployeeId,
     );
     return {
@@ -634,7 +654,7 @@ export default function PlannedTasksPage() {
       completed: dayTasks.filter((task) => task.status === "completed").length,
       canceled: dayTasks.filter((task) => task.status === "canceled").length,
     };
-  }, [selectedDate, selectedEmployeeId, tasks]);
+  }, [dayRange, selectedEmployeeId, tasks]);
 
   function nextTimeForDate(date: string, excludedTaskId?: number) {
     const latestMinutes = tasks
@@ -2434,19 +2454,21 @@ export default function PlannedTasksPage() {
             <div>
               <h2 className="font-semibold">Dienas plāns</h2>
               <p className="text-sm text-zinc-500">
-                {selectedDate === todayInRiga()
-                  ? "Šodien"
-                  : selectedDate === tomorrowInRiga()
-                    ? "Rīt"
-                    : "Datums"}
-                {", "}
-                {shortDateLabel(selectedDate)}
+                {dayWeekMode
+                  ? `Šonedēļ, ${shortDateLabel(dayRange.from)} – ${shortDateLabel(dayRange.to)}`
+                  : `${
+                      selectedDate === todayInRiga()
+                        ? "Šodien"
+                        : selectedDate === tomorrowInRiga()
+                          ? "Rīt"
+                          : "Datums"
+                    }, ${shortDateLabel(selectedDate)}`}
               </p>
             </div>
           </button>
           <label
             className={`relative shrink-0 cursor-pointer rounded-lg p-2 ${
-              selectedDate !== todayInRiga()
+              dayWeekMode || selectedDate !== todayInRiga()
                 ? "bg-blue-600 text-white"
                 : "hover:bg-zinc-100 dark:hover:bg-zinc-800"
             }`}
@@ -2456,7 +2478,9 @@ export default function PlannedTasksPage() {
             <span className="sr-only">Izvēlēties dienu</span>
             <select
               value={
-                dayDatePicking
+                dayWeekMode
+                  ? "week"
+                  : dayDatePicking
                   ? "date"
                   : selectedDate === todayInRiga()
                     ? "today"
@@ -2466,9 +2490,12 @@ export default function PlannedTasksPage() {
               }
               onChange={(event) => {
                 const choice = event.target.value;
-                if (choice === "today") setSelectedDate(todayInRiga());
+                if (choice === "today" || choice === "week") {
+                  setSelectedDate(todayInRiga());
+                }
                 if (choice === "tomorrow") setSelectedDate(tomorrowInRiga());
                 setDayDatePicking(choice === "date");
+                setDayWeekMode(choice === "week");
                 setDayPlanExpanded(true);
               }}
               className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
@@ -2476,6 +2503,7 @@ export default function PlannedTasksPage() {
             >
               <option value="today">Šodien</option>
               <option value="tomorrow">Rīt</option>
+              <option value="week">Šonedēļ</option>
               <option value="date">Konkrēts datums</option>
             </select>
           </label>
@@ -2560,7 +2588,7 @@ export default function PlannedTasksPage() {
           ))}
         </div>
 
-        {dayTab === "canceled" && dayCounts.canceled > 0 && (
+        {dayTab === "canceled" && dayCounts.canceled > 0 && !dayWeekMode && (
           <div className="flex justify-end">
             <button
               type="button"
@@ -2579,9 +2607,15 @@ export default function PlannedTasksPage() {
         ) : (
           <div className="space-y-2">
             {selectedDayTasks.map((task, index) => (
+              <div key={task.id}>
+              {dayWeekMode &&
+                task.scheduled_date !== selectedDayTasks[index - 1]?.scheduled_date && (
+                  <h3 className={`mb-2 text-sm font-semibold capitalize text-zinc-600 dark:text-zinc-300 ${index === 0 ? "" : "mt-4"}`}>
+                    {weekdayLabel(task.scheduled_date!)}, {shortDateLabel(task.scheduled_date!)}
+                  </h3>
+                )}
               <article
-                key={task.id}
-                draggable={dayTab === "planned"}
+                draggable={dayTab === "planned" && !dayWeekMode}
                 onDragStart={() => setDraggedTaskId(task.id)}
                 onDragOver={(event) => event.preventDefault()}
                 onDrop={() => void dropTask(task.id)}
@@ -2589,7 +2623,7 @@ export default function PlannedTasksPage() {
                 className="rounded-lg border border-zinc-200 p-3 dark:border-zinc-700"
               >
                 <div className="flex items-start gap-3">
-                  {dayTab === "planned" && (
+                  {dayTab === "planned" && !dayWeekMode && (
                     <div className="flex shrink-0 flex-col gap-1">
                       <button
                         type="button"
@@ -2696,6 +2730,7 @@ export default function PlannedTasksPage() {
                   </div>
                 )}
               </article>
+              </div>
             ))}
           </div>
         )}
