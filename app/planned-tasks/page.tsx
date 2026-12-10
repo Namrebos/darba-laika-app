@@ -278,6 +278,7 @@ export default function PlannedTasksPage() {
   >({});
   const [partnerNames, setPartnerNames] = useState<Record<number, string>>({});
   const [selectedDate, setSelectedDate] = useState(todayInRiga());
+  const [dayDatePicking, setDayDatePicking] = useState(false);
   const [selectedEmployeeId, setSelectedEmployeeId] = useState("");
   const [dayTab, setDayTab] = useState<DayTab>("planned");
   const [inboxTab, setInboxTab] = useState<InboxTab>("planned");
@@ -2432,21 +2433,52 @@ export default function PlannedTasksPage() {
           >
             <div>
               <h2 className="font-semibold">Dienas plāns</h2>
-              {dayPlanExpanded && (
-                <p className="text-sm text-zinc-500">
-                  Izvēlies datumu un sakārto secību.
-                </p>
-              )}
+              <p className="text-sm text-zinc-500">
+                {selectedDate === todayInRiga()
+                  ? "Šodien"
+                  : selectedDate === tomorrowInRiga()
+                    ? "Rīt"
+                    : "Datums"}
+                {", "}
+                {shortDateLabel(selectedDate)}
+              </p>
             </div>
           </button>
-          {dayPlanExpanded && (
-            <input
-              type="date"
-              value={selectedDate}
-              onChange={(event) => setSelectedDate(event.target.value)}
-              className="min-w-0 max-w-44 rounded-lg border border-zinc-300 bg-transparent p-2 dark:border-zinc-600"
-            />
-          )}
+          <label
+            className={`relative shrink-0 cursor-pointer rounded-lg p-2 ${
+              selectedDate !== todayInRiga()
+                ? "bg-blue-600 text-white"
+                : "hover:bg-zinc-100 dark:hover:bg-zinc-800"
+            }`}
+            title="Izvēlēties dienu"
+          >
+            <CalendarRange size={20} />
+            <span className="sr-only">Izvēlēties dienu</span>
+            <select
+              value={
+                dayDatePicking
+                  ? "date"
+                  : selectedDate === todayInRiga()
+                    ? "today"
+                    : selectedDate === tomorrowInRiga()
+                      ? "tomorrow"
+                      : "date"
+              }
+              onChange={(event) => {
+                const choice = event.target.value;
+                if (choice === "today") setSelectedDate(todayInRiga());
+                if (choice === "tomorrow") setSelectedDate(tomorrowInRiga());
+                setDayDatePicking(choice === "date");
+                setDayPlanExpanded(true);
+              }}
+              className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+              aria-label="Izvēlēties dienu"
+            >
+              <option value="today">Šodien</option>
+              <option value="tomorrow">Rīt</option>
+              <option value="date">Konkrēts datums</option>
+            </select>
+          </label>
           <button
             type="button"
             onClick={() => setDayPlanExpanded((current) => !current)}
@@ -2463,6 +2495,18 @@ export default function PlannedTasksPage() {
             />
           </button>
         </div>
+
+        {dayPlanExpanded && dayDatePicking && (
+          <input
+            type="date"
+            value={selectedDate}
+            onChange={(event) => {
+              if (event.target.value) setSelectedDate(event.target.value);
+            }}
+            className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-600 dark:bg-zinc-800 sm:max-w-xs"
+            aria-label="Konkrēts datums"
+          />
+        )}
 
         {dayPlanExpanded && (
           <>
