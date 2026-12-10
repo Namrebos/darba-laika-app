@@ -637,6 +637,9 @@ export default function PlannedTasksPage() {
       .sort(
         (a, b) =>
           (a.scheduled_date || "").localeCompare(b.scheduled_date || "") ||
+          (a.scheduled_time?.slice(0, 5) || "99:99").localeCompare(
+            b.scheduled_time?.slice(0, 5) || "99:99",
+          ) ||
           a.position - b.position,
       );
   }, [dayTab, dayRange, selectedEmployeeId, tasks]);
