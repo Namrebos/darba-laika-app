@@ -1933,7 +1933,13 @@ export default function PlannedTasksPage() {
                     </div>
                   </button>
                 ) : (
-                  <div className="min-w-0 flex-1" />
+                  <div className="min-w-0 flex-1 self-start">
+                    {request && (
+                      <h3 className="truncate font-semibold">
+                        {task.title.trim() || "Bez nosaukuma"}
+                      </h3>
+                    )}
+                  </div>
                 )}
                 {(isToday || isTomorrow) && (
                   <span
@@ -1974,6 +1980,7 @@ export default function PlannedTasksPage() {
                   {requestSourceLabel(request)} · {receivedAtLabel(request.created_at)}
                 </p>
               )}
+              {!request && (
               <div className="relative">
                 <input
                   value={task.title}
@@ -2006,6 +2013,7 @@ export default function PlannedTasksPage() {
                 />
                 {renderDictionarySuggestions(task.id, "title")}
               </div>
+              )}
               <div className="relative">
                 <textarea
                   value={task.note}
@@ -2389,6 +2397,7 @@ export default function PlannedTasksPage() {
 
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap gap-2">
+                  {!request && (
                   <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-zinc-300 px-3 py-2 text-sm dark:border-zinc-600">
                     <ImagePlus size={18} />
                     Pievienot foto
@@ -2403,6 +2412,7 @@ export default function PlannedTasksPage() {
                       }}
                     />
                   </label>
+                  )}
                   {task.transport_request_id && (
                     <button
                       type="button"
