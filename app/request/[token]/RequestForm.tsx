@@ -678,6 +678,11 @@ export default function RequestForm({
   const [internalCanManagePartners, setInternalCanManagePartners] = useState(false);
   const [recipientOpen, setRecipientOpen] = useState(false);
   const [recipientSameAsSender, setRecipientSameAsSender] = useState(true);
+  // Atpakaļceļš: vienā nosūtīšanā izveido arī otru pieteikumu ar apgrieztu maršrutu.
+  const [returnTrip, setReturnTrip] = useState(false);
+  const [returnDate, setReturnDate] = useState("");
+  const [returnTime, setReturnTime] = useState("");
+  const [returnResult, setReturnResult] = useState<"" | "created" | "failed">("");
   const isPartnerRequest = Boolean(partnerPreset?.valid && partnerPreset.partner);
   const pickupReverseRequest = useRef(0);
   const dropoffReverseRequest = useRef(0);
@@ -1349,6 +1354,27 @@ export default function RequestForm({
       : Boolean(form[`${prefix}_first_name`].trim());
   };
 
+  // Atpakaļceļu piedāvā tur, kur viena saite der vairākiem pieteikumiem.
+  const returnTripAvailable = internal || partnerPortal || Boolean(testPartnerId) || isPartnerRequest;
+
+  const tripLastDate = () => {
+    const dates = [
+      { date: form.pickup_date, time: form.pickup_time },
+      { date: form.dropoff_date, time: form.dropoff_time },
+      ...additionalDropoffs.map((item) => ({ date: item.date, time: item.time })),
+    ].filter((item) => item.date);
+    return dates.reduce(
+      (latest, item) => (item.date > latest.date || (item.date === latest.date && item.time > latest.time) ? item : latest),
+      { date: "", time: "" },
+    );
+  };
+
+  const returnNotBeforeTrip = (date: string, time: string) => {
+    const last = tripLastDate();
+    if (!last.date) return true;
+    return dateTimeNotBefore(date, time, last);
+  };
+
   const dropoffNotBeforePickup = () => {
     if (!form.pickup_date || !form.dropoff_date) return true;
     if (form.dropoff_date > form.pickup_date) return true;
@@ -1725,6 +1751,16 @@ export default function RequestForm({
       setError("Papildu izkraušanas vietai norādi adresi, precīzu punktu kartē un datumu. Ja ievadi tālruni, pārbaudi tā formātu.");
       return;
     }
+    if (returnTripAvailable && returnTrip) {
+      if (!returnDate) {
+        setError("Norādi atpakaļceļa datumu un laiku.");
+        return;
+      }
+      if (!returnNotBeforeTrip(returnDate, returnTime)) {
+        setError("Atpakaļceļš nevar būt agrāks par izkraušanu.");
+        return;
+      }
+    }
 
     setSubmitting(true);
     setError("");
@@ -1780,6 +1816,7 @@ export default function RequestForm({
         notes: item.notes.trim(),
       })),
     };
+    const buildBody = (data: Record<string, unknown>) => {
     const body = new FormData();
     if (testPartnerId) {
       body.set("test_partner_id", String(testPartnerId));
@@ -1792,9 +1829,12 @@ export default function RequestForm({
     } else {
       body.set("token", token);
     }
-    body.set("payload", JSON.stringify(payload));
+    body.set("payload", JSON.stringify(data));
     images.forEach((file) => body.append("images", file));
+    return body;
+    };
 
+    const send = async (data: Record<string, unknown>) => {
     const { data: sessionData } = internal || testPartnerId || partnerPortal
       ? await supabase.auth.getSession()
       : { data: { session: null } };
@@ -1807,15 +1847,55 @@ export default function RequestForm({
             Authorization: `Bearer ${sessionData.session?.access_token || ""}`,
           }
         : undefined,
-      body,
+      body: buildBody(data),
       },
     );
-    const result = await response.json();
-    setSubmitting(false);
-    if (!response.ok) {
-      setError(result.error || "Pieteikumu neizdevās nosūtīt.");
+    const result = await response.json().catch(() => ({}));
+    return { ok: response.ok, error: String(result.error || "") };
+    };
+
+    const first = await send(payload);
+    if (!first.ok) {
+      setSubmitting(false);
+      setError(first.error || "Pieteikumu neizdevās nosūtīt.");
       return;
     }
+    if (returnTripAvailable && returnTrip) {
+      // Maršruts no beigām uz sākumu: pēdējā izkraušanas vieta kļūst par uzkraušanu.
+      type RoutePoint = { address: string; lat?: number; lng?: number; contact_name: string; contact_phone: string; notes: string };
+      const route: RoutePoint[] = [
+        { address: payload.pickup_address, lat: payload.pickup_lat, lng: payload.pickup_lng, contact_name: payload.pickup_contact_name, contact_phone: payload.pickup_contact_phone, notes: payload.pickup_notes },
+        { address: payload.dropoff_address, lat: payload.dropoff_lat, lng: payload.dropoff_lng, contact_name: payload.dropoff_contact_name, contact_phone: payload.dropoff_contact_phone, notes: payload.dropoff_notes },
+        ...payload.additional_dropoffs.map((item) => ({ address: item.address, lat: item.lat, lng: item.lng, contact_name: item.contact_name, contact_phone: item.contact_phone, notes: item.notes })),
+      ].reverse();
+      const [backPickup, backDropoff, ...backMore] = route;
+      const returnPayload = {
+        ...payload,
+        pickup_address: backPickup.address,
+        pickup_lat: backPickup.lat,
+        pickup_lng: backPickup.lng,
+        pickup_contact_name: backPickup.contact_name,
+        pickup_contact_phone: backPickup.contact_phone,
+        pickup_notes: backPickup.notes,
+        pickup_date: returnDate,
+        pickup_time: returnTime,
+        dropoff_address: backDropoff.address,
+        dropoff_lat: backDropoff.lat,
+        dropoff_lng: backDropoff.lng,
+        dropoff_contact_name: backDropoff.contact_name,
+        dropoff_contact_phone: backDropoff.contact_phone,
+        dropoff_notes: backDropoff.notes,
+        dropoff_date: returnDate,
+        dropoff_time: "",
+        additional_dropoffs: backMore.map((item) => ({ ...item, date: returnDate, time: "" })),
+        // Jaunos kravas veidus/svarus jau saglabāja pirmais pieteikums.
+        custom_cargo_categories: [],
+        custom_cargo_weights: [],
+      };
+      const second = await send(returnPayload);
+      setReturnResult(second.ok ? "created" : "failed");
+    }
+    setSubmitting(false);
     if (partnerPortal && partnerDraftId) {
       const { data } = await supabase.auth.getSession();
       await fetch(`/api/partner-portal/drafts/${partnerDraftId}`, {
@@ -1862,8 +1942,14 @@ export default function RequestForm({
       <div ref={successTopRef} className="mx-auto w-full max-w-lg scroll-mt-4 rounded-2xl bg-white p-8 text-center shadow-xl">
         <CheckCircle2 className="mx-auto text-green-600" size={56} />
         <h1 className="mt-4 text-2xl font-bold">
-          Paldies, pieteikums saņemts!
+          {returnResult === "created" ? "Paldies, abi pieteikumi saņemti!" : "Paldies, pieteikums saņemts!"}
         </h1>
+        {returnResult === "created" && (
+          <p className="mt-2 text-slate-600">Izveidots arī atpakaļceļš: {dateTimeLabel(returnDate, returnTime, "")}</p>
+        )}
+        {returnResult === "failed" && (
+          <p className="mt-3 rounded-xl bg-red-50 p-3 text-sm font-medium text-red-700">Atpakaļceļa pieteikumu neizdevās izveidot. Pirmais pieteikums ir saņemts; atpakaļceļu izveido atsevišķi.</p>
+        )}
         {(internal || testPartnerId) && (
           <Link
             href={testPartnerId ? `/partner-portal/test?partnerId=${testPartnerId}` : "/planned-tasks"}
@@ -2115,6 +2201,47 @@ export default function RequestForm({
               </FormCard>
             );
           })}
+
+          {returnTripAvailable && (
+            <FormCard title="Atpakaļceļš">
+              <div className="space-y-4">
+                <label className="flex cursor-pointer items-center justify-between gap-3">
+                  <span className="font-medium text-slate-800">Būs arī atpakaļceļš</span>
+                  <input
+                    type="checkbox"
+                    checked={returnTrip}
+                    onChange={(event) => setReturnTrip(event.target.checked)}
+                    className="peer sr-only"
+                  />
+                  <span className="relative h-7 w-12 shrink-0 rounded-full bg-slate-300 transition after:absolute after:left-1 after:top-1 after:h-5 after:w-5 after:rounded-full after:bg-white after:shadow after:transition peer-checked:bg-blue-600 peer-checked:after:translate-x-5" aria-hidden="true" />
+                </label>
+                {returnTrip && (
+                  <>
+                    <DateTimeField
+                      label="Atpakaļceļa datums un laiks"
+                      date={returnDate}
+                      time={returnTime}
+                      min={(() => { const last = tripLastDate(); return last.date ? `${last.date}T${last.time || "00:00"}` : currentMinimum(); })()}
+                      onChange={(date, time) => {
+                        if (!dateTimeNotInPast(date, time)) {
+                          setError("Datums un laiks nevar būt senāks par pašreizējo laiku.");
+                          return;
+                        }
+                        if (!returnNotBeforeTrip(date, time)) {
+                          setError("Atpakaļceļš nevar būt agrāks par izkraušanu.");
+                          return;
+                        }
+                        setError("");
+                        setReturnDate(date);
+                        setReturnTime(time);
+                      }}
+                    />
+                    <p className="text-sm text-slate-500">Tiks izveidots otrs pieteikums ar to pašu kravu un kontaktiem, bet uzkraušanas un izkraušanas vietas samainītas.</p>
+                  </>
+                )}
+              </div>
+            </FormCard>
+          )}
         </div>
 
         <div className={`order-1 space-y-4 md:col-span-2 ${sectionClass(1)}`}>
