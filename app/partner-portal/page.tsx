@@ -52,6 +52,8 @@ type OverviewFilter = Exclude<PlannedTask["status"], "canceled"> | "draft" | nul
 type DateScope = "month" | "today" | "tomorrow" | "week" | "date";
 type SortMode = "newest" | "nearest";
 
+const PORTAL_CACHE_KEY = "partner-portal-cache";
+
 const statusLabels: Record<PlannedTask["status"], string> = {
   new: "Nosūtīts",
   planned: "Plānots",
@@ -165,6 +167,9 @@ export default function PartnerPortalPage() {
     setPartner(loadedPartner);
     setPartnerName(loadedPartner?.display_name || "Partneris");
     setNewRequestUrl(session.newRequestUrl || "");
+    try {
+      localStorage.setItem(PORTAL_CACHE_KEY, JSON.stringify({ partner: loadedPartner, newRequestUrl: session.newRequestUrl || "" }));
+    } catch {}
     if (!loadedPartner?.profile_completed) {
       setViewingProfile(true);
       setEditingProfile(true);
@@ -177,9 +182,10 @@ export default function PartnerPortalPage() {
     const listUrl = dateScope === "month"
       ? monthUrl
       : `/api/partner-portal/requests?from=${encodeURIComponent(range.from)}&to=${encodeURIComponent(range.to)}`;
-    const [requestResponse, overviewResponse] = await Promise.all([
+    const [requestResponse, overviewResponse, draftsResponse] = await Promise.all([
       authorizedFetch(listUrl),
       dateScope === "month" ? Promise.resolve(null) : authorizedFetch(monthUrl),
+      authorizedFetch("/api/partner-portal/drafts"),
     ]);
     if (!requestResponse?.ok || (overviewResponse && !overviewResponse.ok)) {
       setLoading(false);
@@ -195,13 +201,24 @@ export default function PartnerPortalPage() {
     } else {
       setOverviewItems(loadedItems);
     }
-    const draftsResponse = await authorizedFetch("/api/partner-portal/drafts");
     if (draftsResponse?.ok) {
       const draftResult = await draftsResponse.json();
       setDrafts((draftResult.drafts || []) as PartnerDraft[]);
     }
     setLoading(false);
   }, [authorizedFetch, dateScope, month, router, selectedDate]);
+
+  // Iepriekšējās reizes partnera dati: galvene un poga parādās uzreiz, svaigie dati atnāk fonā.
+  useEffect(() => {
+    try {
+      const cached = JSON.parse(localStorage.getItem(PORTAL_CACHE_KEY) || "null") as { partner: PortalPartner | null; newRequestUrl: string } | null;
+      if (cached?.partner) {
+        setPartner((current) => current ?? cached.partner);
+        setPartnerName((current) => current || cached.partner?.display_name || "");
+        setNewRequestUrl((current) => current || cached.newRequestUrl || "");
+      }
+    } catch {}
+  }, []);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -313,6 +330,7 @@ export default function PartnerPortalPage() {
   }
 
   async function logout() {
+    try { localStorage.removeItem(PORTAL_CACHE_KEY); } catch {}
     await supabase.auth.signOut();
     router.replace("/partner-portal/login");
   }
@@ -360,7 +378,7 @@ export default function PartnerPortalPage() {
       </header>
 
       <div className="p-3 sm:p-6">
-      {!loading && !viewingProfile && partner?.profile_completed && newRequestUrl && (
+      {!viewingProfile && partner?.profile_completed && newRequestUrl && (
         <div className="mx-auto mb-5 flex max-w-5xl justify-center">
           <a href={newRequestUrl} className="inline-flex items-center gap-2 rounded-xl bg-green-600 px-5 py-3 font-semibold text-white shadow-sm">
             <Plus size={20} /> Jauns Brauciens
