@@ -6,7 +6,9 @@ import { useRouter } from "next/navigation";
 import {
   ArrowDown,
   ArrowUp,
+  ArrowUpDown,
   CalendarDays,
+  CalendarRange,
   CalendarClock,
   ChevronDown,
   ChevronLeft,
@@ -56,6 +58,7 @@ type PlannedTask = {
   transport_request_id: number | null;
   vehicle_id: number | null;
   viewed_at: string | null;
+  created_at: string;
   updated_at: string;
 };
 
@@ -87,6 +90,8 @@ type TransportRequestSummary = {
 
 type DayTab = "planned" | "completed" | "canceled";
 type InboxTab = "planned" | "new";
+type InboxSortMode = "newest" | "nearest";
+type InboxDateScope = "all" | "today" | "tomorrow" | "week" | "month" | "date";
 type DictionaryField = "title" | "note";
 
 type DictionaryWord = {
@@ -177,6 +182,35 @@ function selectedDates(config: MultiDateConfig) {
   return result;
 }
 
+function inboxDateRange(scope: InboxDateScope, chosenDate: string) {
+  const today = dateFromParts(todayInRiga());
+  if (scope === "today") {
+    const value = dateKey(today);
+    return { from: value, to: value };
+  }
+  if (scope === "tomorrow") {
+    const tomorrow = new Date(today);
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const value = dateKey(tomorrow);
+    return { from: value, to: value };
+  }
+  if (scope === "week") {
+    const monday = new Date(today);
+    const weekday = monday.getDay() || 7;
+    monday.setDate(monday.getDate() - weekday + 1);
+    const sunday = new Date(monday);
+    sunday.setDate(sunday.getDate() + 6);
+    return { from: dateKey(monday), to: dateKey(sunday) };
+  }
+  if (scope === "month") {
+    const first = new Date(today.getFullYear(), today.getMonth(), 1, 12);
+    const last = new Date(today.getFullYear(), today.getMonth() + 1, 0, 12);
+    return { from: dateKey(first), to: dateKey(last) };
+  }
+  const value = chosenDate || dateKey(today);
+  return { from: value, to: value };
+}
+
 function todayInRiga() {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: "Europe/Riga",
@@ -241,6 +275,9 @@ export default function PlannedTasksPage() {
   const [selectedEmployeeId, setSelectedEmployeeId] = useState("");
   const [dayTab, setDayTab] = useState<DayTab>("planned");
   const [inboxTab, setInboxTab] = useState<InboxTab>("planned");
+  const [inboxSortMode, setInboxSortMode] = useState<InboxSortMode>("newest");
+  const [inboxDateScope, setInboxDateScope] = useState<InboxDateScope>("all");
+  const [inboxChosenDate, setInboxChosenDate] = useState(todayInRiga());
   const [loading, setLoading] = useState(true);
   const [savingId, setSavingId] = useState<number | null>(null);
   const [draggedTaskId, setDraggedTaskId] = useState<number | null>(null);
@@ -449,13 +486,41 @@ export default function PlannedTasksPage() {
     [newTasks],
   );
 
-  const visibleInboxTasks = useMemo(
-    () =>
-      newTasks.filter((task) =>
-        inboxTab === "new" ? !task.viewed_at : Boolean(task.viewed_at),
-      ),
-    [inboxTab, newTasks],
-  );
+  const visibleInboxTasks = useMemo(() => {
+    const taskDate = (task: PlannedTask) => {
+      const request = task.transport_request_id
+        ? requestSummaries[task.transport_request_id]
+        : null;
+      return request?.pickup_date || task.scheduled_date || "";
+    };
+    const range =
+      inboxDateScope === "all"
+        ? null
+        : inboxDateRange(inboxDateScope, inboxChosenDate);
+    const filtered = newTasks.filter((task) => {
+      if (inboxTab === "new" ? Boolean(task.viewed_at) : !task.viewed_at) {
+        return false;
+      }
+      if (!range) return true;
+      const date = taskDate(task);
+      return Boolean(date) && date >= range.from && date <= range.to;
+    });
+    return [...filtered].sort((left, right) => {
+      if (inboxSortMode === "newest") {
+        return (right.created_at || "").localeCompare(left.created_at || "");
+      }
+      const leftMoment = `${taskDate(left) || "9999-12-31"}T${left.scheduled_time?.slice(0, 5) || "23:59"}`;
+      const rightMoment = `${taskDate(right) || "9999-12-31"}T${right.scheduled_time?.slice(0, 5) || "23:59"}`;
+      return leftMoment.localeCompare(rightMoment);
+    });
+  }, [
+    inboxChosenDate,
+    inboxDateScope,
+    inboxSortMode,
+    inboxTab,
+    newTasks,
+    requestSummaries,
+  ]);
 
   const displayedInboxTasks = useMemo(
     () => {
@@ -739,6 +804,7 @@ export default function PlannedTasksPage() {
       transport_request_id: null,
       vehicle_id: null,
       viewed_at: now,
+      created_at: now,
       updated_at: now,
     };
     setTasks((current) => [temporaryTask, ...current]);
@@ -1627,6 +1693,56 @@ export default function PlannedTasksPage() {
           >
             <h2 className="font-semibold">Uzdevumi</h2>
           </button>
+          <label
+            className={`relative shrink-0 cursor-pointer rounded-lg p-2 ${
+              inboxDateScope !== "all"
+                ? "bg-blue-600 text-white"
+                : "hover:bg-zinc-100 dark:hover:bg-zinc-800"
+            }`}
+            title="Atlasīt pēc datuma"
+          >
+            <CalendarRange size={20} />
+            <span className="sr-only">Atlasīt periodu</span>
+            <select
+              value={inboxDateScope}
+              onChange={(event) => {
+                setInboxDateScope(event.target.value as InboxDateScope);
+                setInboxExpanded(true);
+              }}
+              className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+              aria-label="Atlasīt periodu"
+            >
+              <option value="all">Visi datumi</option>
+              <option value="today">Šodien</option>
+              <option value="tomorrow">Rīt</option>
+              <option value="week">Šonedēļ</option>
+              <option value="month">Šomēnes</option>
+              <option value="date">Konkrēts datums</option>
+            </select>
+          </label>
+          <label
+            className={`relative shrink-0 cursor-pointer rounded-lg p-2 ${
+              inboxSortMode !== "newest"
+                ? "bg-blue-600 text-white"
+                : "hover:bg-zinc-100 dark:hover:bg-zinc-800"
+            }`}
+            title="Kārtot"
+          >
+            <ArrowUpDown size={20} />
+            <span className="sr-only">Mainīt kārtošanu</span>
+            <select
+              value={inboxSortMode}
+              onChange={(event) => {
+                setInboxSortMode(event.target.value as InboxSortMode);
+                setInboxExpanded(true);
+              }}
+              className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+              aria-label="Mainīt kārtošanu"
+            >
+              <option value="newest">Pēc jaunākā</option>
+              <option value="nearest">Pēc tuvākā izpildes laika</option>
+            </select>
+          </label>
           <button
             type="button"
             onClick={toggleInbox}
@@ -1679,6 +1795,19 @@ export default function PlannedTasksPage() {
               ))}
             </div>
 
+        {inboxDateScope === "date" && (
+          <input
+            type="date"
+            value={inboxChosenDate}
+            onChange={(event) => {
+              setInboxChosenDate(event.target.value);
+              setInboxExpanded(true);
+            }}
+            className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-600 dark:bg-zinc-800 sm:max-w-xs"
+            aria-label="Konkrēts datums"
+          />
+        )}
+
         {(inboxExpanded || modalTaskId !== null) && (
           <>
         {modalTaskId !== null && (
@@ -1686,7 +1815,9 @@ export default function PlannedTasksPage() {
         )}
         {displayedInboxTasks.length === 0 ? (
           <p className="rounded-xl border border-dashed border-zinc-300 p-5 text-sm text-zinc-500 dark:border-zinc-700">
-            Šajā tabā kartīšu nav.
+            {inboxDateScope === "all"
+              ? "Šajā tabā kartīšu nav."
+              : "Izvēlētajā periodā kartīšu nav."}
           </p>
         ) : (
           displayedInboxTasks.map((task) => {
