@@ -1939,12 +1939,6 @@ export default function PlannedTasksPage() {
                         {task.title.trim() || "Bez nosaukuma"}
                       </h3>
                     )}
-                    {request && currentUserRole === "admin" && (
-                      <p className="mt-1 flex items-center gap-2 text-[11px] text-zinc-400 dark:text-zinc-500">
-                        <UserRoundPen size={14} className="shrink-0" />
-                        {requestSourceLabel(request)} · {receivedAtLabel(request.created_at)}
-                      </p>
-                    )}
                   </div>
                 )}
                 {(isToday || isTomorrow) && (
