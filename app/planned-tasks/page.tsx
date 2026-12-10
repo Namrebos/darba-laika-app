@@ -6,7 +6,9 @@ import { useRouter } from "next/navigation";
 import {
   ArrowDown,
   ArrowUp,
+  ArrowUpDown,
   CalendarDays,
+  CalendarRange,
   CalendarClock,
   ChevronDown,
   ChevronLeft,
@@ -56,6 +58,7 @@ type PlannedTask = {
   transport_request_id: number | null;
   vehicle_id: number | null;
   viewed_at: string | null;
+  created_at: string;
   updated_at: string;
 };
 
@@ -87,6 +90,8 @@ type TransportRequestSummary = {
 
 type DayTab = "planned" | "completed" | "canceled";
 type InboxTab = "planned" | "new";
+type InboxSortMode = "newest" | "nearest";
+type InboxDateScope = "all" | "today" | "tomorrow" | "week" | "month" | "date";
 type DictionaryField = "title" | "note";
 
 type DictionaryWord = {
@@ -177,6 +182,47 @@ function selectedDates(config: MultiDateConfig) {
   return result;
 }
 
+function inboxDateRange(scope: InboxDateScope, chosenDate: string) {
+  const today = dateFromParts(todayInRiga());
+  if (scope === "today") {
+    const value = dateKey(today);
+    return { from: value, to: value };
+  }
+  if (scope === "tomorrow") {
+    const tomorrow = new Date(today);
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const value = dateKey(tomorrow);
+    return { from: value, to: value };
+  }
+  if (scope === "week") {
+    const monday = new Date(today);
+    const weekday = monday.getDay() || 7;
+    monday.setDate(monday.getDate() - weekday + 1);
+    const sunday = new Date(monday);
+    sunday.setDate(sunday.getDate() + 6);
+    return { from: dateKey(monday), to: dateKey(sunday) };
+  }
+  if (scope === "month") {
+    const first = new Date(today.getFullYear(), today.getMonth(), 1, 12);
+    const last = new Date(today.getFullYear(), today.getMonth() + 1, 0, 12);
+    return { from: dateKey(first), to: dateKey(last) };
+  }
+  const value = chosenDate || dateKey(today);
+  return { from: value, to: value };
+}
+
+function weekdayLabel(value: string) {
+  return new Intl.DateTimeFormat("lv-LV", { weekday: "long" }).format(
+    dateFromParts(value),
+  );
+}
+
+function tomorrowInRiga() {
+  const tomorrow = dateFromParts(todayInRiga());
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  return dateKey(tomorrow);
+}
+
 function todayInRiga() {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: "Europe/Riga",
@@ -238,9 +284,23 @@ export default function PlannedTasksPage() {
   >({});
   const [partnerNames, setPartnerNames] = useState<Record<number, string>>({});
   const [selectedDate, setSelectedDate] = useState(todayInRiga());
+  const [dayDatePicking, setDayDatePicking] = useState(false);
+  const [dayWeekMode, setDayWeekMode] = useState(false);
+  const dayRange = useMemo(
+    () =>
+      dayWeekMode
+        ? inboxDateRange("week", selectedDate)
+        : { from: selectedDate, to: selectedDate },
+    [dayWeekMode, selectedDate],
+  );
+  const inDayRange = (date: string | null) =>
+    Boolean(date) && date! >= dayRange.from && date! <= dayRange.to;
   const [selectedEmployeeId, setSelectedEmployeeId] = useState("");
   const [dayTab, setDayTab] = useState<DayTab>("planned");
   const [inboxTab, setInboxTab] = useState<InboxTab>("planned");
+  const [inboxSortMode, setInboxSortMode] = useState<InboxSortMode>("newest");
+  const [inboxDateScope, setInboxDateScope] = useState<InboxDateScope>("all");
+  const [inboxChosenDate, setInboxChosenDate] = useState(todayInRiga());
   const [loading, setLoading] = useState(true);
   const [savingId, setSavingId] = useState<number | null>(null);
   const [draggedTaskId, setDraggedTaskId] = useState<number | null>(null);
@@ -449,13 +509,41 @@ export default function PlannedTasksPage() {
     [newTasks],
   );
 
-  const visibleInboxTasks = useMemo(
-    () =>
-      newTasks.filter((task) =>
-        inboxTab === "new" ? !task.viewed_at : Boolean(task.viewed_at),
-      ),
-    [inboxTab, newTasks],
-  );
+  const visibleInboxTasks = useMemo(() => {
+    const taskDate = (task: PlannedTask) => {
+      const request = task.transport_request_id
+        ? requestSummaries[task.transport_request_id]
+        : null;
+      return task.scheduled_date || request?.pickup_date || "";
+    };
+    const range =
+      inboxDateScope === "all"
+        ? null
+        : inboxDateRange(inboxDateScope, inboxChosenDate);
+    const filtered = newTasks.filter((task) => {
+      if (inboxTab === "new" ? Boolean(task.viewed_at) : !task.viewed_at) {
+        return false;
+      }
+      if (!range) return true;
+      const date = taskDate(task);
+      return Boolean(date) && date >= range.from && date <= range.to;
+    });
+    return [...filtered].sort((left, right) => {
+      if (inboxSortMode === "newest") {
+        return (right.created_at || "").localeCompare(left.created_at || "");
+      }
+      const leftMoment = `${taskDate(left) || "9999-12-31"}T${left.scheduled_time?.slice(0, 5) || "23:59"}`;
+      const rightMoment = `${taskDate(right) || "9999-12-31"}T${right.scheduled_time?.slice(0, 5) || "23:59"}`;
+      return leftMoment.localeCompare(rightMoment);
+    });
+  }, [
+    inboxChosenDate,
+    inboxDateScope,
+    inboxSortMode,
+    inboxTab,
+    newTasks,
+    requestSummaries,
+  ]);
 
   const displayedInboxTasks = useMemo(
     () => {
@@ -508,7 +596,7 @@ export default function PlannedTasksPage() {
   const employeeProfiles = useMemo(() => {
     const assignedEmployeeIds = new Set(
       tasks
-        .filter((task) => task.scheduled_date === selectedDate)
+        .filter((task) => inDayRange(task.scheduled_date))
         .map((task) => task.assignee_id),
     );
 
@@ -517,7 +605,7 @@ export default function PlannedTasksPage() {
         assignedEmployeeIds.has(profile.id) &&
         (profile.role === "admin" || profile.can_access_workday === true),
     );
-  }, [profiles, selectedDate, tasks]);
+  }, [profiles, dayRange, tasks]);
 
   useEffect(() => {
     if (
@@ -542,17 +630,24 @@ export default function PlannedTasksPage() {
     return tasks
       .filter(
         (task) =>
-          task.scheduled_date === selectedDate &&
+          inDayRange(task.scheduled_date) &&
           task.assignee_id === selectedEmployeeId &&
           statuses.includes(task.status),
       )
-      .sort((a, b) => a.position - b.position);
-  }, [dayTab, selectedDate, selectedEmployeeId, tasks]);
+      .sort(
+        (a, b) =>
+          (a.scheduled_date || "").localeCompare(b.scheduled_date || "") ||
+          (a.scheduled_time?.slice(0, 5) || "99:99").localeCompare(
+            b.scheduled_time?.slice(0, 5) || "99:99",
+          ) ||
+          a.position - b.position,
+      );
+  }, [dayTab, dayRange, selectedEmployeeId, tasks]);
 
   const dayCounts = useMemo(() => {
     const dayTasks = tasks.filter(
       (task) =>
-        task.scheduled_date === selectedDate &&
+        inDayRange(task.scheduled_date) &&
         task.assignee_id === selectedEmployeeId,
     );
     return {
@@ -562,7 +657,7 @@ export default function PlannedTasksPage() {
       completed: dayTasks.filter((task) => task.status === "completed").length,
       canceled: dayTasks.filter((task) => task.status === "canceled").length,
     };
-  }, [selectedDate, selectedEmployeeId, tasks]);
+  }, [dayRange, selectedEmployeeId, tasks]);
 
   function nextTimeForDate(date: string, excludedTaskId?: number) {
     const latestMinutes = tasks
@@ -739,6 +834,7 @@ export default function PlannedTasksPage() {
       transport_request_id: null,
       vehicle_id: null,
       viewed_at: now,
+      created_at: now,
       updated_at: now,
     };
     setTasks((current) => [temporaryTask, ...current]);
@@ -1627,6 +1723,56 @@ export default function PlannedTasksPage() {
           >
             <h2 className="font-semibold">Uzdevumi</h2>
           </button>
+          <label
+            className={`relative shrink-0 cursor-pointer rounded-lg p-2 ${
+              inboxDateScope !== "all"
+                ? "bg-blue-600 text-white"
+                : "hover:bg-zinc-100 dark:hover:bg-zinc-800"
+            }`}
+            title="Atlasīt pēc datuma"
+          >
+            <CalendarRange size={20} />
+            <span className="sr-only">Atlasīt periodu</span>
+            <select
+              value={inboxDateScope}
+              onChange={(event) => {
+                setInboxDateScope(event.target.value as InboxDateScope);
+                setInboxExpanded(true);
+              }}
+              className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+              aria-label="Atlasīt periodu"
+            >
+              <option value="all">Visi datumi</option>
+              <option value="today">Šodien</option>
+              <option value="tomorrow">Rīt</option>
+              <option value="week">Šonedēļ</option>
+              <option value="month">Šomēnes</option>
+              <option value="date">Konkrēts datums</option>
+            </select>
+          </label>
+          <label
+            className={`relative shrink-0 cursor-pointer rounded-lg p-2 ${
+              inboxSortMode !== "newest"
+                ? "bg-blue-600 text-white"
+                : "hover:bg-zinc-100 dark:hover:bg-zinc-800"
+            }`}
+            title="Kārtot"
+          >
+            <ArrowUpDown size={20} />
+            <span className="sr-only">Mainīt kārtošanu</span>
+            <select
+              value={inboxSortMode}
+              onChange={(event) => {
+                setInboxSortMode(event.target.value as InboxSortMode);
+                setInboxExpanded(true);
+              }}
+              className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+              aria-label="Mainīt kārtošanu"
+            >
+              <option value="newest">Pēc jaunākā</option>
+              <option value="nearest">Pēc tuvākā izpildes laika</option>
+            </select>
+          </label>
           <button
             type="button"
             onClick={toggleInbox}
@@ -1679,6 +1825,19 @@ export default function PlannedTasksPage() {
               ))}
             </div>
 
+        {inboxDateScope === "date" && (
+          <input
+            type="date"
+            value={inboxChosenDate}
+            onChange={(event) => {
+              setInboxChosenDate(event.target.value);
+              setInboxExpanded(true);
+            }}
+            className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-600 dark:bg-zinc-800 sm:max-w-xs"
+            aria-label="Konkrēts datums"
+          />
+        )}
+
         {(inboxExpanded || modalTaskId !== null) && (
           <>
         {modalTaskId !== null && (
@@ -1686,18 +1845,21 @@ export default function PlannedTasksPage() {
         )}
         {displayedInboxTasks.length === 0 ? (
           <p className="rounded-xl border border-dashed border-zinc-300 p-5 text-sm text-zinc-500 dark:border-zinc-700">
-            Šajā tabā kartīšu nav.
+            {inboxDateScope === "all"
+              ? "Šajā tabā kartīšu nav."
+              : "Izvēlētajā periodā kartīšu nav."}
           </p>
         ) : (
           displayedInboxTasks.map((task) => {
             const request = task.transport_request_id
               ? requestSummaries[task.transport_request_id]
               : null;
-            const plannedDate = request?.pickup_date || task.scheduled_date;
+            const plannedDate = task.scheduled_date || request?.pickup_date;
             const route = request
               ? `${shortAddress(request.pickup_address)} – ${shortAddress(request.dropoff_address)}`
               : "";
             const isToday = plannedDate === todayInRiga();
+            const isTomorrow = plannedDate === tomorrowInRiga();
             const dateClass = isToday
               ? "font-bold text-zinc-900 dark:text-white"
               : undefined;
@@ -1711,8 +1873,10 @@ export default function PlannedTasksPage() {
                   ? "fixed inset-x-4 bottom-4 top-4 z-50 mx-auto max-w-3xl overflow-y-auto bg-white shadow-2xl dark:bg-zinc-900"
                   : `relative ${
                       task.viewed_at
-                        ? "border-zinc-200 dark:border-zinc-700"
-                        : "border-amber-400 bg-amber-50 ring-2 ring-amber-300/60 dark:border-amber-500 dark:bg-amber-950/30"
+                        ? isToday
+                          ? "border-red-600 dark:border-red-500"
+                          : "border-zinc-200 dark:border-zinc-700"
+                        : `${isToday ? "border-red-600 dark:border-red-500" : "border-amber-400 dark:border-amber-500"} bg-amber-50 ring-2 ring-amber-300/60 dark:bg-amber-950/30`
                     }`
               }`}
             >
@@ -1769,7 +1933,22 @@ export default function PlannedTasksPage() {
                     </div>
                   </button>
                 ) : (
-                  <div className="min-w-0 flex-1" />
+                  <div className="min-w-0 flex-1 self-start">
+                    {request && (
+                      <h3 className="truncate font-semibold">
+                        {task.title.trim() || "Bez nosaukuma"}
+                      </h3>
+                    )}
+                  </div>
+                )}
+                {(isToday || isTomorrow) && (
+                  <span
+                    className={`shrink-0 self-start rounded-md px-2 py-0.5 text-xs font-bold text-white ${
+                      isToday ? "bg-red-600" : "bg-green-600"
+                    }`}
+                  >
+                    {isToday ? "Šodien" : "Rīt"}
+                  </span>
                 )}
                 <button
                   type="button"
@@ -1795,12 +1974,7 @@ export default function PlannedTasksPage() {
               </div>
               {expandedTaskIds.has(task.id) && (
                 <div className="mt-4 space-y-3 border-t border-zinc-200 pt-4 dark:border-zinc-700">
-              {request && currentUserRole === "admin" && (
-                <p className="flex items-center gap-2 text-[11px] text-zinc-400 dark:text-zinc-500">
-                  <UserRoundPen size={14} className="shrink-0" />
-                  {requestSourceLabel(request)} · {receivedAtLabel(request.created_at)}
-                </p>
-              )}
+              {!request && (
               <div className="relative">
                 <input
                   value={task.title}
@@ -1833,6 +2007,7 @@ export default function PlannedTasksPage() {
                 />
                 {renderDictionarySuggestions(task.id, "title")}
               </div>
+              )}
               <div className="relative">
                 <textarea
                   value={task.note}
@@ -2216,6 +2391,7 @@ export default function PlannedTasksPage() {
 
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap gap-2">
+                  {!request && (
                   <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-zinc-300 px-3 py-2 text-sm dark:border-zinc-600">
                     <ImagePlus size={18} />
                     Pievienot foto
@@ -2230,6 +2406,7 @@ export default function PlannedTasksPage() {
                       }}
                     />
                   </label>
+                  )}
                   {task.transport_request_id && (
                     <button
                       type="button"
@@ -2285,21 +2462,60 @@ export default function PlannedTasksPage() {
           >
             <div>
               <h2 className="font-semibold">Dienas plāns</h2>
-              {dayPlanExpanded && (
-                <p className="text-sm text-zinc-500">
-                  Izvēlies datumu un sakārto secību.
-                </p>
-              )}
+              <p className="text-sm text-zinc-500">
+                {dayWeekMode
+                  ? `Šonedēļ, ${shortDateLabel(dayRange.from)} – ${shortDateLabel(dayRange.to)}`
+                  : `${
+                      selectedDate === todayInRiga()
+                        ? "Šodien"
+                        : selectedDate === tomorrowInRiga()
+                          ? "Rīt"
+                          : "Datums"
+                    }, ${shortDateLabel(selectedDate)}`}
+              </p>
             </div>
           </button>
-          {dayPlanExpanded && (
-            <input
-              type="date"
-              value={selectedDate}
-              onChange={(event) => setSelectedDate(event.target.value)}
-              className="min-w-0 max-w-44 rounded-lg border border-zinc-300 bg-transparent p-2 dark:border-zinc-600"
-            />
-          )}
+          <label
+            className={`relative shrink-0 cursor-pointer rounded-lg p-2 ${
+              dayWeekMode || selectedDate !== todayInRiga()
+                ? "bg-blue-600 text-white"
+                : "hover:bg-zinc-100 dark:hover:bg-zinc-800"
+            }`}
+            title="Izvēlēties dienu"
+          >
+            <CalendarRange size={20} />
+            <span className="sr-only">Izvēlēties dienu</span>
+            <select
+              value={
+                dayWeekMode
+                  ? "week"
+                  : dayDatePicking
+                  ? "date"
+                  : selectedDate === todayInRiga()
+                    ? "today"
+                    : selectedDate === tomorrowInRiga()
+                      ? "tomorrow"
+                      : "date"
+              }
+              onChange={(event) => {
+                const choice = event.target.value;
+                if (choice === "today" || choice === "week") {
+                  setSelectedDate(todayInRiga());
+                }
+                if (choice === "tomorrow") setSelectedDate(tomorrowInRiga());
+                setDayDatePicking(choice === "date");
+                setDayWeekMode(choice === "week");
+                setDayPlanExpanded(true);
+              }}
+              className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+              aria-label="Izvēlēties dienu"
+            >
+              <option value="today">Šodien</option>
+              <option value="tomorrow">Rīt</option>
+              <option value="week">Šonedēļ</option>
+              <option value="date">Konkrēts datums</option>
+            </select>
+          </label>
           <button
             type="button"
             onClick={() => setDayPlanExpanded((current) => !current)}
@@ -2316,6 +2532,18 @@ export default function PlannedTasksPage() {
             />
           </button>
         </div>
+
+        {dayPlanExpanded && dayDatePicking && (
+          <input
+            type="date"
+            value={selectedDate}
+            onChange={(event) => {
+              if (event.target.value) setSelectedDate(event.target.value);
+            }}
+            className="w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-600 dark:bg-zinc-800 sm:max-w-xs"
+            aria-label="Konkrēts datums"
+          />
+        )}
 
         {dayPlanExpanded && (
           <>
@@ -2369,7 +2597,7 @@ export default function PlannedTasksPage() {
           ))}
         </div>
 
-        {dayTab === "canceled" && dayCounts.canceled > 0 && (
+        {dayTab === "canceled" && dayCounts.canceled > 0 && !dayWeekMode && (
           <div className="flex justify-end">
             <button
               type="button"
@@ -2388,9 +2616,15 @@ export default function PlannedTasksPage() {
         ) : (
           <div className="space-y-2">
             {selectedDayTasks.map((task, index) => (
+              <div key={task.id}>
+              {dayWeekMode &&
+                task.scheduled_date !== selectedDayTasks[index - 1]?.scheduled_date && (
+                  <h3 className={`mb-2 text-sm font-semibold capitalize text-zinc-600 dark:text-zinc-300 ${index === 0 ? "" : "mt-4"}`}>
+                    {weekdayLabel(task.scheduled_date!)}, {shortDateLabel(task.scheduled_date!)}
+                  </h3>
+                )}
               <article
-                key={task.id}
-                draggable={dayTab === "planned"}
+                draggable={dayTab === "planned" && !dayWeekMode}
                 onDragStart={() => setDraggedTaskId(task.id)}
                 onDragOver={(event) => event.preventDefault()}
                 onDrop={() => void dropTask(task.id)}
@@ -2398,7 +2632,7 @@ export default function PlannedTasksPage() {
                 className="rounded-lg border border-zinc-200 p-3 dark:border-zinc-700"
               >
                 <div className="flex items-start gap-3">
-                  {dayTab === "planned" && (
+                  {dayTab === "planned" && !dayWeekMode && (
                     <div className="flex shrink-0 flex-col gap-1">
                       <button
                         type="button"
@@ -2505,6 +2739,7 @@ export default function PlannedTasksPage() {
                   </div>
                 )}
               </article>
+              </div>
             ))}
           </div>
         )}
