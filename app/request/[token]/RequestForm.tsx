@@ -654,6 +654,7 @@ export default function RequestForm({
   const [customWeightOpen, setCustomWeightOpen] = useState(false);
   const [customWeightInput, setCustomWeightInput] = useState("");
   const [customCargoWeights, setCustomCargoWeights] = useState<CustomCargoWeight[]>([]);
+  const [cargoUsage, setCargoUsage] = useState<Record<number, number>>({});
   const [customCargoCategories, setCustomCargoCategories] = useState<CustomCargoCategory[]>([]);
   const [customCategoryOpen, setCustomCategoryOpen] = useState(false);
   const [customCategoryInput, setCustomCategoryInput] = useState("");
@@ -902,6 +903,13 @@ export default function RequestForm({
         .order("name");
       if (!cargoTypesError && data && data.length > 0) {
         setCargoTypes(data as CargoTypeOption[]);
+      }
+      try {
+        const usageResponse = await fetch("/api/cargo-usage");
+        const usage = await usageResponse.json();
+        if (usage?.counts && typeof usage.counts === "object") setCargoUsage(usage.counts as Record<number, number>);
+      } catch {
+        // Ja skaitus neizdodas ielādēt, saraksts paliek alfabētiskā secībā.
       }
     }
     void loadCargoTypes();
@@ -1237,11 +1245,14 @@ export default function RequestForm({
     setPickupPoint(dropoffPoint); setPickupFocus(dropoffPoint); setDropoffPoint(pickupPoint); setDropoffFocus(pickupPoint);
   };
 
-  const topCargoTypes = cargoTypes.filter((item) => item.parent_id === null);
+  // Biežāk lietotie augšā, pārējie alfabētiski.
+  const byUsage = <T extends { id: number; name: string }>(items: T[]) => [...items].sort((left, right) =>
+    (cargoUsage[right.id] || 0) - (cargoUsage[left.id] || 0) || left.name.localeCompare(right.name, "lv"));
+  const topCargoTypes = byUsage(cargoTypes.filter((item) => item.parent_id === null));
   const selectedCargoParent = topCargoTypes.find((item) => item.name === form.cargo_type);
   const cargoCategories = selectedCargoParent
     ? [
-        ...cargoTypes.filter((item) => item.parent_id === selectedCargoParent.id),
+        ...byUsage(cargoTypes.filter((item) => item.parent_id === selectedCargoParent.id)),
         ...customCargoCategories
           .filter((item) => item.parent_id === selectedCargoParent.id)
           .map((item) => ({ id: item.temp_id, name: item.name, parent_id: item.parent_id })),
