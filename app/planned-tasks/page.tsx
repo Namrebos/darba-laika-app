@@ -1873,8 +1873,10 @@ export default function PlannedTasksPage() {
                   ? "fixed inset-x-4 bottom-4 top-4 z-50 mx-auto max-w-3xl overflow-y-auto bg-white shadow-2xl dark:bg-zinc-900"
                   : `relative ${
                       task.viewed_at
-                        ? "border-zinc-200 dark:border-zinc-700"
-                        : "border-amber-400 bg-amber-50 ring-2 ring-amber-300/60 dark:border-amber-500 dark:bg-amber-950/30"
+                        ? isToday
+                          ? "border-red-600 dark:border-red-500"
+                          : "border-zinc-200 dark:border-zinc-700"
+                        : `${isToday ? "border-red-600 dark:border-red-500" : "border-amber-400 dark:border-amber-500"} bg-amber-50 ring-2 ring-amber-300/60 dark:bg-amber-950/30`
                     }`
               }`}
             >
