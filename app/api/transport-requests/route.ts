@@ -235,7 +235,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  if (!validatePayload(payload, Boolean(partnerToken) || partnerPortalRequest)) {
+  if (!validatePayload(payload, Boolean(partnerToken) || partnerPortalRequest || (internalRequest && Number(payload.partner_id) > 0))) {
     return NextResponse.json(
       { error: "Aizpildi visus obligātos laukus un atzīmē abas vietas kartē." },
       { status: 400 },

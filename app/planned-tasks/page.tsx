@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowDown,
+  Repeat2,
   ArrowUp,
   ArrowUpDown,
   CalendarDays,
@@ -33,6 +34,7 @@ import UnifiedTransportRequestForm from "@/app/components/UnifiedTransportReques
 import { addPhotoTimestamp } from "@/lib/addPhotoTimestamp";
 import { compactAddress } from "@/lib/addressDisplay";
 import { supabase } from "@/lib/supabaseClient";
+import { createReturnTrip } from "@/lib/returnTrip";
 
 type PlannedStatus = "new" | "planned" | "started" | "completed" | "canceled";
 
@@ -314,6 +316,11 @@ export default function PlannedTasksPage() {
   const [requestLink, setRequestLink] = useState("");
   const [creatingRequestLink, setCreatingRequestLink] = useState(false);
   const [openedRequestId, setOpenedRequestId] = useState<number | null>(null);
+  // "Atgriezt": atpakaļceļa izveide no kartītes ar vienu datuma izvēli.
+  const [returnRequestId, setReturnRequestId] = useState<number | null>(null);
+  const [returnDateTime, setReturnDateTime] = useState("");
+  const [returnSaving, setReturnSaving] = useState(false);
+  const [returnError, setReturnError] = useState("");
 
   useEffect(() => {
     const requestId = Number(new URLSearchParams(window.location.search).get("openRequest"));
@@ -2419,6 +2426,16 @@ export default function PlannedTasksPage() {
                       Apskatīt pieteikumu
                     </button>
                   )}
+                  {task.transport_request_id && (
+                    <button
+                      type="button"
+                      onClick={() => { setReturnRequestId(task.transport_request_id!); setReturnDateTime(""); setReturnError(""); }}
+                      className="flex items-center gap-2 rounded-lg border border-green-300 px-3 py-2 text-sm font-semibold text-green-700 dark:border-green-800 dark:text-green-300"
+                    >
+                      <Repeat2 size={17} />
+                      Atgriezt
+                    </button>
+                  )}
                 </div>
                 <div className="flex items-center gap-2">
                   <button
@@ -2703,6 +2720,16 @@ export default function PlannedTasksPage() {
                         Apskatīt pieteikumu
                       </button>
                     )}
+                  {task.transport_request_id && (
+                    <button
+                      type="button"
+                      onClick={() => { setReturnRequestId(task.transport_request_id!); setReturnDateTime(""); setReturnError(""); }}
+                      className="mt-2 w-fit flex items-center gap-2 rounded-lg border border-green-300 px-3 py-2 text-sm font-semibold text-green-700 dark:border-green-800 dark:text-green-300"
+                    >
+                      <Repeat2 size={16} />
+                      Atgriezt
+                    </button>
+                  )}
                   </div>
                 </div>
 
@@ -2746,6 +2773,47 @@ export default function PlannedTasksPage() {
           </>
         )}
       </section>
+      {returnRequestId && (
+        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/60 p-4" onClick={() => !returnSaving && setReturnRequestId(null)}>
+          <div className="w-full max-w-sm rounded-2xl bg-white p-5 text-slate-950 shadow-2xl dark:bg-zinc-900 dark:text-zinc-100" onClick={(event) => event.stopPropagation()}>
+            <h2 className="flex items-center gap-2 text-lg font-bold"><Repeat2 size={20} className="text-green-600" /> Atgriezt</h2>
+            <p className="mt-1 text-sm text-zinc-500">Tiks izveidots atpakaļceļš ar to pašu kravu, vietas samainītas.</p>
+            <label className="mt-4 block">
+              <span className="mb-1 block text-sm font-semibold">Datums un laiks</span>
+              <input
+                type="datetime-local"
+                value={returnDateTime}
+                onChange={(event) => setReturnDateTime(event.target.value)}
+                className="w-full rounded-lg border border-zinc-300 px-3 py-2.5 dark:border-zinc-600 dark:bg-zinc-800"
+              />
+            </label>
+            {returnError && <p className="mt-3 rounded-lg bg-red-50 p-2 text-sm text-red-700">{returnError}</p>}
+            <div className="mt-4 flex gap-2">
+              <button type="button" disabled={returnSaving} onClick={() => setReturnRequestId(null)} className="flex-1 rounded-lg border border-zinc-300 px-3 py-2.5 font-semibold dark:border-zinc-600">Atcelt</button>
+              <button
+                type="button"
+                disabled={returnSaving || !returnDateTime}
+                onClick={async () => {
+                  const [date = "", time = ""] = returnDateTime.split("T");
+                  setReturnSaving(true);
+                  setReturnError("");
+                  try {
+                    await createReturnTrip(returnRequestId, date, time.slice(0, 5));
+                    window.location.reload();
+                  } catch (error) {
+                    setReturnError(error instanceof Error ? error.message : "Atpakaļceļu neizdevās izveidot.");
+                    setReturnSaving(false);
+                  }
+                }}
+                className="flex-1 rounded-lg bg-green-600 px-3 py-2.5 font-semibold text-white disabled:opacity-50"
+              >
+                {returnSaving ? "Izveido..." : "Izveidot"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <UnifiedTransportRequestForm
         mode="edit"
         requestId={openedRequestId}

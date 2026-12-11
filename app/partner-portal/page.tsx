@@ -9,7 +9,8 @@ import PartnerProfileForm, { type PortalPartner } from "@/app/partner-portal/Par
 import PartnerNotificationSettings from "@/app/partner-portal/PartnerNotificationSettings";
 import { supabase } from "@/lib/supabaseClient";
 import { APP_VERSION } from "@/lib/appVersion";
-import { shortAddress } from "@/lib/addressDisplay";
+import { compactAddress } from "@/lib/addressDisplay";
+import { createReturnTrip } from "@/lib/returnTrip";
 
 type PlannedTask = {
   id: number;
@@ -121,6 +122,11 @@ export default function PartnerPortalPage() {
   const [error, setError] = useState("");
   const [openRequestId, setOpenRequestId] = useState<number | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
+  // "Atgriezt": atpakaļceļa izveide no kartītes ar vienu datuma izvēli.
+  const [returnRequestId, setReturnRequestId] = useState<number | null>(null);
+  const [returnDateTime, setReturnDateTime] = useState("");
+  const [returnSaving, setReturnSaving] = useState(false);
+  const [returnError, setReturnError] = useState("");
   const [editingProfile, setEditingProfile] = useState(false);
   const [viewingProfile, setViewingProfile] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -499,7 +505,7 @@ export default function PartnerPortalPage() {
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <h3 className="font-bold">{cargoTitle(cargo)}</h3>
-                    {(draftForm.pickup_address || draftForm.dropoff_address) && <p className="mt-1 flex items-center gap-2 text-sm text-slate-600 dark:text-zinc-300"><MapPin size={16} /> {shortAddress(draftForm.pickup_address) || "—"} → {shortAddress(draftForm.dropoff_address) || "—"}</p>}
+                    {(draftForm.pickup_address || draftForm.dropoff_address) && <p className="mt-1 flex items-center gap-2 text-sm text-slate-600 dark:text-zinc-300"><MapPin size={16} /> {compactAddress(draftForm.pickup_address) || "—"} – {compactAddress(draftForm.dropoff_address) || "—"}</p>}
                   </div>
                   <span className="rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-800">Melnraksts</span>
                 </div>
@@ -521,15 +527,15 @@ export default function PartnerPortalPage() {
                   <div>
                     <h3 className="font-bold">{cargoTitle(item.cargo_type, item.additional_notes)}</h3>
                     <p className="mt-1 flex items-center gap-2 text-sm text-slate-600 dark:text-zinc-300"><CalendarDays size={16} /> {item.pickup_date}{item.pickup_time ? ` ${item.pickup_time.slice(0, 5)}` : ""}</p>
-                    <p className="mt-1 flex items-center gap-2 text-sm text-slate-600 dark:text-zinc-300"><MapPin size={16} /> {shortAddress(item.pickup_address)} → {shortAddress(item.dropoff_address)}</p>
+                    <p className="mt-1 flex items-center gap-2 text-sm text-slate-600 dark:text-zinc-300"><MapPin size={16} /> {compactAddress(item.pickup_address)} – {compactAddress(item.dropoff_address)}</p>
                   </div>
                   <span className={`rounded-full px-3 py-1 text-xs font-semibold ${statusStyles[status]}`}>{statusLabels[status]}</span>
                 </div>
                 <div className="mt-4 flex justify-end gap-2 border-t border-slate-100 pt-3">
-                  {status === "completed" && newRequestUrl && (
-                    <a href={`${newRequestUrl}?repeat=${item.id}`} className="inline-flex items-center gap-2 rounded-lg border border-green-300 px-3 py-2 text-sm font-semibold text-green-600">
-                      <Repeat2 size={16} /> Atkārtot reversā
-                    </a>
+                  {status !== "canceled" && (
+                    <button type="button" onClick={() => { setReturnRequestId(item.id); setReturnDateTime(""); setReturnError(""); }} className="inline-flex items-center gap-2 rounded-lg border border-green-300 px-3 py-2 text-sm font-semibold text-green-600">
+                      <Repeat2 size={16} /> Atgriezt
+                    </button>
                   )}
                   <button type="button" onClick={() => setOpenRequestId(item.id)} className="inline-flex items-center gap-2 rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold">
                     {editable ? <Pencil size={16} /> : <Truck size={16} />} {editable ? "Labot" : "Apskatīt"}
@@ -545,6 +551,48 @@ export default function PartnerPortalPage() {
           })}
         </section>
       </div>
+      )}
+
+      {returnRequestId && (
+        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/60 p-4" onClick={() => !returnSaving && setReturnRequestId(null)}>
+          <div className="w-full max-w-sm rounded-2xl bg-white p-5 text-slate-950 shadow-2xl dark:bg-zinc-900 dark:text-zinc-100" onClick={(event) => event.stopPropagation()}>
+            <h2 className="flex items-center gap-2 text-lg font-bold"><Repeat2 size={20} className="text-green-600" /> Atgriezt</h2>
+            <p className="mt-1 text-sm text-slate-500 dark:text-zinc-400">Tiks izveidots atpakaļceļš ar to pašu kravu, vietas samainītas.</p>
+            <label className="mt-4 block">
+              <span className="mb-1 block text-sm font-semibold">Datums un laiks</span>
+              <input
+                type="datetime-local"
+                value={returnDateTime}
+                onChange={(event) => setReturnDateTime(event.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2.5 dark:border-zinc-600 dark:bg-zinc-800"
+              />
+            </label>
+            {returnError && <p className="mt-3 rounded-lg bg-red-50 p-2 text-sm text-red-700">{returnError}</p>}
+            <div className="mt-4 flex gap-2">
+              <button type="button" disabled={returnSaving} onClick={() => setReturnRequestId(null)} className="flex-1 rounded-lg border border-slate-300 px-3 py-2.5 font-semibold dark:border-zinc-600">Atcelt</button>
+              <button
+                type="button"
+                disabled={returnSaving || !returnDateTime}
+                onClick={async () => {
+                  const [date = "", time = ""] = returnDateTime.split("T");
+                  setReturnSaving(true);
+                  setReturnError("");
+                  try {
+                    await createReturnTrip(returnRequestId, date, time.slice(0, 5), "partner_portal");
+                    setReturnRequestId(null);
+                    await load();
+                  } catch (error) {
+                    setReturnError(error instanceof Error ? error.message : "Atpakaļceļu neizdevās izveidot.");
+                  }
+                  setReturnSaving(false);
+                }}
+                className="flex-1 rounded-lg bg-green-600 px-3 py-2.5 font-semibold text-white disabled:opacity-50"
+              >
+                {returnSaving ? "Izveido..." : "Izveidot"}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {partner?.profile_completed && openRequestId && (
