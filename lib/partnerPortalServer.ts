@@ -12,18 +12,15 @@ export async function getPartnerPortalSession(request: NextRequest) {
   const bannedUntil = (auth.user as { banned_until?: string }).banned_until;
   if (bannedUntil && new Date(bannedUntil).getTime() > Date.now()) return null;
 
+  // Viens vaicājums: konts + partnera vēstures robeža (mazāk ceļu līdz datubāzei).
   const { data: account } = await client
     .from("partner_portal_accounts")
-    .select("partner_id")
+    .select("partner_id, partners(portal_history_from)")
     .eq("user_id", auth.user.id)
     .maybeSingle();
   if (!account) return null;
-
-  const { data: partner } = await client
-    .from("partners")
-    .select("portal_history_from")
-    .eq("id", Number(account.partner_id))
-    .maybeSingle();
+  const partnerRow = account.partners as { portal_history_from?: string | null } | { portal_history_from?: string | null }[] | null;
+  const partner = Array.isArray(partnerRow) ? partnerRow[0] : partnerRow;
 
   return {
     client,
@@ -31,7 +28,7 @@ export async function getPartnerPortalSession(request: NextRequest) {
     email: auth.user.email || "",
     partnerId: Number(account.partner_id),
     // Pēc portāla konta dzēšanas jaunais portāls neredz agrākos pieteikumus.
-    historyFrom: (partner?.portal_history_from as string | null | undefined) || null,
+    historyFrom: partner?.portal_history_from || null,
   };
 }
 
