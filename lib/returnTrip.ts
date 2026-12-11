@@ -11,7 +11,12 @@ type Stop = {
 
 // Izveido atpakaļceļa pieteikumu no esoša pieteikuma: maršruts apgriezts
 // (pēdējā izkraušana kļūst par uzkraušanu), krava, kontakti, piezīmes un bildes tās pašas.
-export async function createReturnTrip(requestId: number, date: string, time: string) {
+export async function createReturnTrip(
+  requestId: number,
+  date: string,
+  time: string,
+  mode: "internal" | "partner_portal" = "internal",
+) {
   const { data: sessionData } = await supabase.auth.getSession();
   const authorization = `Bearer ${sessionData.session?.access_token || ""}`;
 
@@ -76,7 +81,7 @@ export async function createReturnTrip(requestId: number, date: string, time: st
   };
 
   const body = new FormData();
-  body.set("mode", "internal");
+  body.set("mode", mode);
   body.set("payload", JSON.stringify(payload));
   const images = (source.images || []) as { url: string; fileName: string }[];
   for (const image of images) {
