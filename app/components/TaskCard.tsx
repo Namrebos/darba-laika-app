@@ -25,6 +25,7 @@ import {
 import ImageGalleryModal from "@/app/components/ImageGalleryModal";
 import TaskPreviewCard from "@/app/components/TaskPreviewCard";
 import TaskDetailsCard from "@/app/components/TaskDetailsCard";
+import TaskNavigationButton from "@/app/components/TaskNavigationButton";
 import { addPhotoTimestamp } from "@/lib/addPhotoTimestamp";
 import UnifiedTransportRequestForm from "@/app/components/UnifiedTransportRequestForm";
 
@@ -1420,6 +1421,7 @@ export default function TaskCard({
                     <FileText size={17} />
                     Pavadzīme
                   </Link>
+                  <TaskNavigationButton requestId={task.transportRequestId} />
                 </>
               )}
 
