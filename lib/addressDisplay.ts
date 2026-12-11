@@ -30,19 +30,25 @@ function cleanPart(part: string) {
  * + pilsēta/vieta. Bez pagastiem, novadiem, indeksiem, valsts un vārda "iela".
  * Saglabātā pilnā adrese netiek mainīta.
  */
+const AREA_PART = /\b(pagasts|pag\.?|novads|nov\.?)$/i;
+
 export function compactAddress(value: string | null | undefined) {
-  const parts = String(value || "")
+  const allParts = String(value || "")
     .split(",")
     .map((part) => part.trim())
-    .filter(Boolean)
-    .filter((part) => !DROP_PART.some((pattern) => pattern.test(part)));
+    .filter(Boolean);
+  const parts = allParts.filter((part) => !DROP_PART.some((pattern) => pattern.test(part)));
   if (parts.length === 0) return "";
 
   const [first, ...rest] = parts;
-  const place = rest.find(
-    (part) =>
-      !STREET_PART.test(part) &&
-      part.toLocaleLowerCase("lv-LV") !== first.toLocaleLowerCase("lv-LV"),
-  );
+  const same = (part: string) =>
+    part.toLocaleLowerCase("lv-LV") === first.toLocaleLowerCase("lv-LV");
+  // Vieta: pilsēta/ciems; ja tādas nav, tad pagasts vai novads (saīsināti), lai saprot, kur tas ir.
+  const area = allParts.find((part) => AREA_PART.test(part));
+  const place =
+    rest.find((part) => !STREET_PART.test(part) && !same(part)) ||
+    (area && !same(area)
+      ? area.replace(/\s+pagasts$/i, " pag.").replace(/\s+novads$/i, " nov.")
+      : undefined);
   return [first, place].filter(Boolean).map((part) => cleanPart(part!)).join(", ");
 }
