@@ -7,3 +7,42 @@ export function shortAddress(value: string | null | undefined) {
     .filter((part) => !/^(Latvija|Latvia)$/i.test(part))
     .join(", ");
 }
+
+const DROP_PART = [
+  /^LV-?\d{4}\b/i, // pasta indekss (arī "Lv-4729 70")
+  /^\d{4}$/,
+  /^(Latvija|Latvia)$/i,
+  /\bpagasts$/i,
+  /\bpag\.?$/i,
+  /\bnovads$/i,
+  /\bnov\.?$/i,
+  /\s[—–-]\s/, // ceļu nosaukumi, piem. "Naukšēni - Piksāri - Veckārķi"
+];
+
+const STREET_PART = /\d|\b(iela|ceļš|prospekts|bulvāris|gatve|laukums|šoseja)\b/i;
+
+function cleanPart(part: string) {
+  return part.replace(/\s+iela\b/gi, "").replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Ļoti īsa adrese aizvērtajām kartiņām: pirmā daļa (objekts vai iela ar numuru)
+ * + pilsēta/vieta. Bez pagastiem, novadiem, indeksiem, valsts un vārda "iela".
+ * Saglabātā pilnā adrese netiek mainīta.
+ */
+export function compactAddress(value: string | null | undefined) {
+  const parts = String(value || "")
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .filter((part) => !DROP_PART.some((pattern) => pattern.test(part)));
+  if (parts.length === 0) return "";
+
+  const [first, ...rest] = parts;
+  const place = rest.find(
+    (part) =>
+      !STREET_PART.test(part) &&
+      part.toLocaleLowerCase("lv-LV") !== first.toLocaleLowerCase("lv-LV"),
+  );
+  return [first, place].filter(Boolean).map((part) => cleanPart(part!)).join(", ");
+}

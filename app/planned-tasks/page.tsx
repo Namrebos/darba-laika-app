@@ -31,7 +31,7 @@ import {
 } from "lucide-react";
 import UnifiedTransportRequestForm from "@/app/components/UnifiedTransportRequestForm";
 import { addPhotoTimestamp } from "@/lib/addPhotoTimestamp";
-import { shortAddress } from "@/lib/addressDisplay";
+import { compactAddress } from "@/lib/addressDisplay";
 import { supabase } from "@/lib/supabaseClient";
 
 type PlannedStatus = "new" | "planned" | "started" | "completed" | "canceled";
@@ -1856,7 +1856,7 @@ export default function PlannedTasksPage() {
               : null;
             const plannedDate = task.scheduled_date || request?.pickup_date;
             const route = request
-              ? `${shortAddress(request.pickup_address)} – ${shortAddress(request.dropoff_address)}`
+              ? `${compactAddress(request.pickup_address)} – ${compactAddress(request.dropoff_address)}`
               : "";
             const isToday = plannedDate === todayInRiga();
             const isTomorrow = plannedDate === tomorrowInRiga();
