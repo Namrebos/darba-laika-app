@@ -30,6 +30,16 @@ export default function AddressField({
   const selectedAddressRef = useRef("");
   const userQueryRef = useRef("");
 
+  // Ieteikumu saraksts aizveras tikai, ja pieskaras ārpus lauka (ne ritinot sarakstu).
+  useEffect(() => {
+    if (!open) return;
+    const closeOutside = (event: PointerEvent) => {
+      if (!fieldRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", closeOutside);
+    return () => document.removeEventListener("pointerdown", closeOutside);
+  }, [open]);
+
   useEffect(() => {
     if (!helpOpen) return;
 
@@ -151,13 +161,13 @@ export default function AddressField({
           void importLocation(pastedValue);
         }}
         onKeyDown={(event) => {
+          if (event.key === "Escape" || event.key === "Tab") setOpen(false);
           if (event.key === "Enter" && looksLikeLocation(value)) {
             event.preventDefault();
             void importLocation(value);
           }
         }}
         onFocus={() => setOpen(suggestions.length > 0)}
-        onBlur={() => window.setTimeout(() => setOpen(false), 150)}
         className="form-input pr-20"
         maxLength={2048}
         autoComplete="off"
@@ -187,13 +197,15 @@ export default function AddressField({
         </span>
       </button>
       {open && suggestions.length > 0 && (
-        <div className="absolute left-0 right-0 top-full z-[1000] mt-1 max-h-56 overflow-y-auto rounded-lg border border-slate-200 bg-white shadow-lg">
+        <div className="absolute left-0 right-0 top-full z-[1000] mt-1 max-h-56 overflow-y-auto overscroll-contain touch-pan-y rounded-lg border border-slate-200 bg-white shadow-lg">
           {suggestions.map((suggestion) => (
             <button
               key={`${suggestion.lat}-${suggestion.lng}-${suggestion.label}`}
               type="button"
-              onPointerDown={(event) => {
-                event.preventDefault();
+              // Neļauj laukam pazaudēt fokusu datorā; izvēle notiek tikai ar klikšķi/pieskārienu,
+              // tāpēc sarakstu telefonā var ritināt, neko neizvēloties.
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => {
                 selectedAddressRef.current = suggestion.label.trim();
                 onChange(suggestion.label);
                 onMapFocus({ lat: suggestion.lat, lng: suggestion.lng });
