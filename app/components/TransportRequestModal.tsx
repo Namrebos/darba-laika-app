@@ -3,6 +3,8 @@
 import dynamic from "next/dynamic";
 import Image from "next/image";
 import HeaderBlock from "@/app/components/request-blocks/HeaderBlock";
+import { FormCard, PartyFields, PartyView, splitPhone, type PartyForm } from "@/app/components/request-blocks/PartyBlock";
+import { phoneDigits } from "@/lib/phoneInput";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CalendarClock,
@@ -200,94 +202,6 @@ function ReadonlyField({
         />
       )}
     </label>
-  );
-}
-
-function PartySection({
-  title,
-  type,
-  firstName,
-  lastName,
-  companyName,
-  phone,
-  contacts,
-}: {
-  title: string;
-  type: "private" | "company";
-  firstName: string | null;
-  lastName: string | null;
-  companyName: string | null;
-  phone: string;
-  contacts: PartnerContact[];
-}) {
-  const contactOptions = useMemo(() => {
-    const rows = contacts
-      .filter((contact) => contact.phone?.trim())
-      .filter(
-        (contact, index, all) =>
-          all.findIndex(
-            (item) =>
-              item.phone.replace(/\D/g, "") === contact.phone.replace(/\D/g, ""),
-          ) === index,
-      );
-    return rows.length > 0 ? rows : [{ id: 0, name: "Pasūtītājs", phone }];
-  }, [contacts, phone]);
-  const [selectedPhone, setSelectedPhone] = useState(phone);
-
-  useEffect(() => {
-    setSelectedPhone(contactOptions[0]?.phone || phone);
-  }, [contactOptions, phone]);
-
-  return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-      <h3 className="mb-4 text-xl font-bold text-slate-900">{title}</h3>
-      <div className="space-y-4">
-        {type === "company" ? (
-          <ReadonlyField label="Uzņēmuma nosaukums" value={companyName} />
-        ) : (
-          <div
-            className={`grid gap-3 ${lastName?.trim() ? "sm:grid-cols-2" : ""}`}
-          >
-            <ReadonlyField label="Vārds" value={firstName} />
-            <ReadonlyField label="Uzvārds" value={lastName} />
-          </div>
-        )}
-        <div>
-          <span className="mb-1 block text-sm font-semibold text-slate-800">
-            {contactOptions.length > 1 ? "Izvēlies kontaktpersonu" : "Tālrunis"}
-          </span>
-          <div className="flex gap-2">
-            {contactOptions.length > 1 ? (
-              <select
-                value={selectedPhone}
-                onChange={(event) => setSelectedPhone(event.target.value)}
-                className="form-input min-w-0 flex-1 bg-slate-50"
-              >
-                {contactOptions.map((contact) => (
-                  <option key={contact.id} value={contact.phone}>
-                    {contact.name} · {contact.phone}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <input
-                readOnly
-                value={selectedPhone}
-                className="form-input min-w-0 flex-1 bg-slate-50"
-              />
-            )}
-            <a
-              href={`tel:${selectedPhone.replace(/\s/g, "")}`}
-              className="inline-flex items-center gap-2 rounded-lg bg-green-600 px-3 font-semibold text-white"
-              aria-label={`Zvanīt ${selectedPhone}`}
-            >
-              <Phone size={18} />
-              Zvanīt
-            </a>
-          </div>
-        </div>
-      </div>
-    </section>
   );
 }
 
@@ -754,6 +668,48 @@ export default function TransportRequestModal({
     setTransportRequest((current) => current ? { ...current, ...changes } : current);
   }, []);
 
+  // Kopīgais pasūtītāja/saņēmēja bloks strādā ar tālruni, kas sadalīts kodā un numurā.
+  const partyForm = useMemo<PartyForm | null>(() => {
+    if (!transportRequest) return null;
+    const sender = splitPhone(transportRequest.sender_phone);
+    const recipient = splitPhone(transportRequest.recipient_phone);
+    return {
+      sender_type: transportRequest.sender_type,
+      sender_first_name: transportRequest.sender_first_name || "",
+      sender_last_name: transportRequest.sender_last_name || "",
+      sender_company_name: transportRequest.sender_company_name || "",
+      sender_registration_number: transportRequest.sender_registration_number || "",
+      sender_phone_code: sender.code,
+      sender_phone: sender.number,
+      sender_address: transportRequest.sender_address || "",
+      sender_email: transportRequest.sender_email || "",
+      recipient_type: transportRequest.recipient_type,
+      recipient_first_name: transportRequest.recipient_first_name || "",
+      recipient_last_name: transportRequest.recipient_last_name || "",
+      recipient_company_name: transportRequest.recipient_company_name || "",
+      recipient_registration_number: transportRequest.recipient_registration_number || "",
+      recipient_phone_code: recipient.code,
+      recipient_phone: recipient.number,
+    };
+  }, [transportRequest]);
+
+  const updateParty = useCallback((changes: Partial<PartyForm>) => {
+    if (!partyForm) return;
+    const next = { ...partyForm, ...changes };
+    const result: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(changes)) {
+      if (key.endsWith("_phone_code") || key.endsWith("_phone")) continue;
+      result[key] = value;
+    }
+    for (const prefix of ["sender", "recipient"] as const) {
+      if (`${prefix}_phone` in changes || `${prefix}_phone_code` in changes) {
+        const digits = phoneDigits(next[`${prefix}_phone`]);
+        result[`${prefix}_phone`] = digits ? `${next[`${prefix}_phone_code`]}${digits}` : "";
+      }
+    }
+    updateRequest(result as Partial<TransportRequest>);
+  }, [partyForm, updateRequest]);
+
   async function saveRequest() {
     if (!transportRequest || !requestId) return;
     const phones = [transportRequest.sender_phone, transportRequest.recipient_phone,
@@ -917,7 +873,6 @@ export default function TransportRequestModal({
         <HeaderBlock
           sticky
           title={activityOnly ? "Darba izpilde" : "Pieteikums"}
-          badge={activityOnly ? undefined : editable ? "Labošana" : "Apskate"}
           onSwap={transportRequest && editable && !activityOnly ? reverseRoute : undefined}
           onClose={onClose}
         />
@@ -931,7 +886,11 @@ export default function TransportRequestModal({
             <>
               <div className="grid gap-4 md:grid-cols-2">
                 <div className="space-y-3">
-                  <EditablePartySection title="Pasūtītājs" prefix="sender" request={transportRequest} update={updateRequest} />
+                  {partyForm && (
+                    <FormCard title="Pasūtītājs">
+                      <PartyFields prefix="sender" form={partyForm} update={updateParty} />
+                    </FormCard>
+                  )}
                   {isAdmin && !senderIsPartner && (
                     <button
                       type="button"
@@ -1001,15 +960,11 @@ export default function TransportRequestModal({
               {!activityOnly && (
               <>
               <div className="grid gap-4 md:grid-cols-2">
-                <PartySection
-                  title="Pasūtītājs"
-                  type={transportRequest.sender_type}
-                  firstName={transportRequest.sender_first_name}
-                  lastName={transportRequest.sender_last_name}
-                  companyName={transportRequest.sender_company_name}
-                  phone={transportRequest.sender_phone}
-                  contacts={partnerContacts}
-                />
+                {partyForm && (
+                  <FormCard title="Pasūtītājs">
+                    <PartyView prefix="sender" form={partyForm} contacts={partnerContacts} />
+                  </FormCard>
+                )}
               </div>
 
               <div className="grid gap-4 md:grid-cols-2">

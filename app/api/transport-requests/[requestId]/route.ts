@@ -305,6 +305,8 @@ export async function PUT(
     sender_company_name: nullableText("sender_company_name"),
     sender_registration_number: nullableText("sender_registration_number"),
     sender_phone: text("sender_phone"),
+    sender_address: nullableText("sender_address"),
+    sender_email: nullableText("sender_email"),
     recipient_type: recipientType,
     recipient_first_name: nullableText("recipient_first_name"),
     recipient_last_name: nullableText("recipient_last_name"),

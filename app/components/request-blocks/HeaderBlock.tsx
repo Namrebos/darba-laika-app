@@ -5,12 +5,11 @@ import { Repeat2, Truck, X } from "lucide-react";
 
 /**
  * 1. bloks "Galvene": kopīgs visām pieteikuma formas versijām.
- * Ikona + virsraksts, neliela birka (piem. "Jauns", "Labošana") un pogas
+ * Ikona + virsraksts un pogas
  * "samainīt vietas" un "aizvērt". Katra vieta pati izlemj, kuras pogas rādīt.
  */
 export default function HeaderBlock({
   title = "Pieteikums",
-  badge,
   onSwap,
   closeHref,
   onClose,
@@ -18,7 +17,6 @@ export default function HeaderBlock({
   sticky = false,
 }: {
   title?: string;
-  badge?: string;
   onSwap?: () => void;
   closeHref?: string;
   onClose?: () => void;
@@ -37,11 +35,6 @@ export default function HeaderBlock({
         </div>
         <div className="min-w-0">
           <h1 className="truncate text-2xl font-bold text-slate-950">{title}</h1>
-          {badge && (
-            <span className="mt-0.5 inline-block rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600">
-              {badge}
-            </span>
-          )}
         </div>
       </div>
       <div className="flex shrink-0 gap-2">
