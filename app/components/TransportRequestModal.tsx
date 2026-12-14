@@ -2,15 +2,14 @@
 
 import dynamic from "next/dynamic";
 import Image from "next/image";
+import HeaderBlock from "@/app/components/request-blocks/HeaderBlock";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CalendarClock,
   MapPin,
   Phone,
   Save,
-  Repeat2,
   UserPlus,
-  X,
 } from "lucide-react";
 import { SiWaze } from "react-icons/si";
 import AddressField from "@/app/components/AddressField";
@@ -915,17 +914,13 @@ export default function TransportRequestModal({
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-3">
       <div className="isolate max-h-[94vh] w-full max-w-6xl overflow-y-auto rounded-2xl bg-slate-50 text-slate-950 shadow-2xl">
-        <div className="sticky top-0 z-20 flex items-center justify-between border-b border-slate-200 bg-white px-5 py-4">
-          <h2 className="text-xl font-bold">{activityOnly ? "Darba izpilde" : "Pārvadājuma pieteikums"}</h2>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg p-2 hover:bg-zinc-100 dark:hover:bg-zinc-800"
-            aria-label="Aizvērt"
-          >
-            <X size={21} />
-          </button>
-        </div>
+        <HeaderBlock
+          sticky
+          title={activityOnly ? "Darba izpilde" : "Pieteikums"}
+          badge={activityOnly ? undefined : editable ? "Labošana" : "Apskate"}
+          onSwap={transportRequest && editable && !activityOnly ? reverseRoute : undefined}
+          onClose={onClose}
+        />
 
         <div className="space-y-4 p-4 sm:p-5">
           {loading && <p>Ielādē...</p>}
@@ -989,9 +984,6 @@ export default function TransportRequestModal({
                 })()}
               </section>
               <div className="sticky bottom-0 z-20 flex flex-wrap justify-end gap-2 border-t border-slate-200 bg-slate-50 py-3">
-                <button type="button" onClick={reverseRoute} aria-label="Apgriezt maršrutu" title="Apgriezt maršrutu" className="rounded-lg border border-slate-400 p-3 text-slate-800">
-                  <Repeat2 size={22} />
-                </button>
                 <button
                   type="button"
                   disabled={saving}

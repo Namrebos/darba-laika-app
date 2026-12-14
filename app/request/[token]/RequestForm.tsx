@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import HeaderBlock from "@/app/components/request-blocks/HeaderBlock";
 import imageCompression from "browser-image-compression";
 import {
   ArrowLeft,
@@ -16,11 +17,8 @@ import {
   ImagePlus,
   Send,
   Save,
-  Repeat2,
   Trash2,
-  Truck,
   UserPlus,
-  X,
 } from "lucide-react";
 import AddressField from "@/app/components/AddressField";
 import { countryCodes, isValidPhone, normalizePhoneInput, phoneDigits } from "@/lib/phoneInput";
@@ -1882,29 +1880,16 @@ export default function RequestForm({
 
   return (
     <div ref={formTopRef} className="mx-auto max-w-6xl scroll-mt-4">
-      <header className="relative mb-5 flex items-start gap-3 pr-12">
-        <div className={`rounded-xl bg-blue-100 p-3 text-blue-700 ${step === 1 ? "" : "hidden md:block"}`}>
-          <Truck size={30} />
-        </div>
-        <div className={step === 1 ? "" : "hidden md:block"}>
-          <h1 className="text-2xl font-bold text-slate-950 sm:text-3xl">
-            Pieteikums
-          </h1>
-        </div>
-        {(internal || isPartnerRequest || testPartnerId) && (
-          <div className="absolute right-0 top-0 flex gap-2">
-          <button type="button" onClick={reverseRoute} aria-label="Samainīt uzkraušanas un izkraušanas vietas" title="Samainīt uzkraušanas un izkraušanas vietas" className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-slate-300 bg-white text-slate-700 shadow-sm"><Repeat2 size={23}/></button>
-          {(internal || testPartnerId || partnerPortal) && <Link
-            href={partnerPortal ? "/partner-portal" : testPartnerId ? `/partner-portal/test?partnerId=${testPartnerId}` : "/planned-tasks"}
-            aria-label="Aizvērt formu bez saglabāšanas"
-            title="Aizvērt"
-            className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-slate-300 bg-white text-slate-700 shadow-sm transition hover:bg-slate-100"
-          >
-            <X size={24} />
-          </Link>}
-          </div>
-        )}
-      </header>
+      <HeaderBlock
+        badge={sourceRequestId && partnerPortalRepeat ? "Atgriezt" : sourceRequestId ? "Atkārtot" : "Jauns"}
+        hideTitleOnMobile={step !== 1}
+        onSwap={internal || isPartnerRequest || testPartnerId ? reverseRoute : undefined}
+        closeHref={
+          (internal || isPartnerRequest || testPartnerId) && (internal || testPartnerId || partnerPortal)
+            ? partnerPortal ? "/partner-portal" : testPartnerId ? `/partner-portal/test?partnerId=${testPartnerId}` : "/planned-tasks"
+            : undefined
+        }
+      />
 
       <div className="mb-5 md:hidden">
         <div className="mb-2 flex justify-end text-sm font-semibold text-slate-700">
