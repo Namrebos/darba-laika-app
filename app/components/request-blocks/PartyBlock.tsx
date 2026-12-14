@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Phone } from "lucide-react";
 import { countryCodes, isValidPhone, normalizePhoneInput } from "@/lib/phoneInput";
 
 /**
@@ -387,8 +388,8 @@ function ViewValue({ label, value }: { label: string; value: string }) {
 }
 
 /**
- * Tā paša bloka skatīšanās režīms: tie paši lauki un secība, bet tikai nolasāmi,
- * tālrunim poga "Zvanīt" (un kontaktpersonu izvēle, ja partnerim tādas ir).
+ * Tā paša bloka skatīšanās režīms (Jāņa izvēle): tikai nosaukums/vārds un
+ * tālrunis ar pogu "Zvanīt" (kontaktpersonas izvēle, ja partnerim tādas ir).
  */
 export function PartyView({
   prefix,
@@ -409,26 +410,21 @@ export function PartyView({
   }, [contacts, phone]);
   const [selected, setSelected] = useState(options[0]?.phone || phone);
   useEffect(() => setSelected(options[0]?.phone || phone), [options, phone]);
-  const address = prefix === "sender" ? form.sender_address.trim() : "";
-  const email = prefix === "sender" ? form.sender_email.trim() : "";
   const text = (name: "first_name" | "last_name" | "company_name" | "registration_number") => String(form[`${prefix}_${name}`] || "").trim();
 
+  const lastName = text("last_name");
   return (
     <div className="space-y-4">
-      <ViewValue label="Klienta veids" value={type === "company" ? "Juridiska persona" : "Privātpersona"} />
-      {type === "private" ? (
-        <div className="grid gap-3 sm:grid-cols-2">
-          <ViewValue label="Vārds" value={text("first_name")} />
-          {text("last_name") && <ViewValue label="Uzvārds" value={text("last_name")} />}
-        </div>
+      {type === "company" ? (
+        <ViewValue label="Uzņēmuma nosaukums" value={text("company_name")} />
       ) : (
-        <div className="space-y-3">
-          <ViewValue label="Uzņēmuma nosaukums" value={text("company_name")} />
-          {text("registration_number") && <ViewValue label="Reģistrācijas/PVN numurs" value={text("registration_number")} />}
+        <div className={`grid gap-3 ${lastName ? "sm:grid-cols-2" : ""}`}>
+          <ViewValue label="Vārds" value={text("first_name")} />
+          {lastName && <ViewValue label="Uzvārds" value={lastName} />}
         </div>
       )}
       <div>
-        <FieldLabel>{options.length > 1 ? "Kontaktpersona" : "Tālrunis"}</FieldLabel>
+        <FieldLabel>{options.length > 1 ? "Izvēlies kontaktpersonu" : "Tālrunis"}</FieldLabel>
         <div className="flex gap-2">
           {options.length > 1 ? (
             <select value={selected} onChange={(event) => setSelected(event.target.value)} className="form-input min-w-0 flex-1 bg-slate-50">
@@ -447,17 +443,12 @@ export function PartyView({
               className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-green-600 px-4 font-semibold text-white"
               aria-label={`Zvanīt ${selected}`}
             >
+              <Phone size={18} />
               Zvanīt
             </a>
           )}
         </div>
       </div>
-      {(address || email) && (
-        <div className="grid gap-3 sm:grid-cols-2">
-          {address && <ViewValue label="Adrese" value={address} />}
-          {email && <ViewValue label="E-pasts" value={email} />}
-        </div>
-      )}
     </div>
   );
 }
