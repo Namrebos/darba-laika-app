@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import Image from "next/image";
 import HeaderBlock from "@/app/components/request-blocks/HeaderBlock";
 import { FormCard, PartyFields, PartyView, RecipientBlock, splitPhone, type PartyForm } from "@/app/components/request-blocks/PartyBlock";
+import { CargoFields, cargoDetailsPrefix, parseCargoNotes, parseCargoValue, useCargoPicker } from "@/app/components/request-blocks/CargoBlock";
 import { phoneDigits } from "@/lib/phoneInput";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -495,8 +496,11 @@ export default function TransportRequestModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
-  const [cargoTypes, setCargoTypes] = useState<Array<{ id: number; name: string; parent_id: number | null }>>([]);
-  const [selectedEditCargoCategoryId, setSelectedEditCargoCategoryId] = useState("");
+  // 4. bloks "Krava": tas pats kravas izvēles bloks, kas jaunajā formā.
+  const [editCargoType, setEditCargoType] = useState("");
+  const [plainNotes, setPlainNotes] = useState("");
+  const cargo = useCargoPicker(editCargoType);
+  const cargoInitFor = useRef<number | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [partners, setPartners] = useState<PartnerSummary[]>([]);
   const [partnerSaving, setPartnerSaving] = useState(false);
@@ -538,9 +542,26 @@ export default function TransportRequestModal({
     return () => window.clearInterval(interval);
   }, [taskActivity]);
 
+  const { setSelectedCargoDetails, setCustomCargo, topCargoTypes } = cargo;
   useEffect(() => {
-    supabase.from("cargo_types").select("id, name, parent_id").order("name").then(({ data }) => setCargoTypes((data || []) as Array<{ id: number; name: string; parent_id: number | null }>));
-  }, []);
+    if (!transportRequest || cargoInitFor.current === transportRequest.id) return;
+    cargoInitFor.current = transportRequest.id;
+    const parsedCargo = parseCargoValue(transportRequest.cargo_type || "");
+    const parsedNotes = parseCargoNotes(transportRequest.additional_notes || "");
+    setEditCargoType(parsedCargo.type);
+    setCustomCargo("");
+    setSelectedCargoDetails(parsedNotes.details.length ? parsedNotes.details : parsedCargo.details);
+    setPlainNotes(parsedNotes.notes);
+  }, [transportRequest, setSelectedCargoDetails, setCustomCargo]);
+
+  // Ja saglabātais kravas veids nav sarakstā, to rāda kā "Cits..." ar ierakstīto tekstu.
+  const cargoListLoaded = topCargoTypes.some((item) => item.id > 0);
+  useEffect(() => {
+    if (!cargoListLoaded || !editCargoType || editCargoType === "Cits") return;
+    if (topCargoTypes.some((item) => item.name === editCargoType)) return;
+    setCustomCargo(editCargoType);
+    setEditCargoType("Cits");
+  }, [cargoListLoaded, editCargoType, topCargoTypes, setCustomCargo]);
 
   useEffect(() => {
     if (!editable) return;
@@ -644,6 +665,21 @@ export default function TransportRequestModal({
       setError("Izvēlies uzkraušanas un izkraušanas datumu.");
       return;
     }
+    if (!cargo.cargoSelectionComplete()) {
+      setError(cargo.cargoCategories.length ? "Izvēlies vismaz vienu tehnikas vienību." : "Izvēlies kravas veidu.");
+      return;
+    }
+    const details = cargo.effectiveCargoDetails();
+    const cargoPayload = {
+      cargo_type: cargo.resolvedCargoType(),
+      additional_notes: [details.length ? `${cargoDetailsPrefix}${details.join("; ")}` : "", plainNotes.trim()].filter(Boolean).join("\n"),
+      custom_cargo_categories: cargo.customCargoCategories
+        .filter((item) => details.some((detail) => detail === item.name || detail.startsWith(`${item.name} `)))
+        .map(({ temp_id, parent_id, name }) => ({ temp_id, parent_id, name })),
+      custom_cargo_weights: cargo.customCargoWeights
+        .filter((item) => details.includes(`${item.category_name} ${item.name}`))
+        .map(({ category_id, name }) => ({ category_id, name })),
+    };
     setSaving(true);
     setError("");
     setMessage("");
@@ -654,7 +690,7 @@ export default function TransportRequestModal({
         Authorization: `Bearer ${sessionData.session?.access_token || ""}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify(transportRequest),
+      body: JSON.stringify({ ...transportRequest, ...cargoPayload }),
     });
     const result = await response.json();
     setSaving(false);
@@ -862,24 +898,14 @@ export default function TransportRequestModal({
                   />
                 ))}
               </div>
-              <section className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                <h3 className="text-xl font-bold text-slate-900">Kravas informācija</h3>
-                {(() => {
-                  const [selectedType, detailsText = ""] = transportRequest.cargo_type.split(":", 2);
-                  const noteLines = transportRequest.additional_notes.split("\n");
-                  const hasCargoNote = noteLines[0]?.startsWith("Krava: ");
-                  const noteDetails = hasCargoNote ? noteLines[0].slice(7) : "";
-                  const selectedDetails = (noteDetails || detailsText).split(";").map((item) => item.trim()).filter(Boolean);
-                  const plainNotes = hasCargoNote ? noteLines.slice(1).join("\n").trim() : transportRequest.additional_notes;
-                  const notesWithDetails = (next: string[], notes = plainNotes) => [next.length ? `Krava: ${next.join("; ")}` : "", notes.trim()].filter(Boolean).join("\n");
-                  const parents = cargoTypes.filter((item) => item.parent_id === null);
-                  const parent = parents.find((item) => item.name === selectedType.trim());
-                  const categories = parent ? cargoTypes.filter((item) => item.parent_id === parent.id) : [];
-                  const category = categories.find((item) => String(item.id) === selectedEditCargoCategoryId);
-                  const weights = category ? cargoTypes.filter((item) => item.parent_id === category.id) : [];
-                  return <div className="space-y-3"><label className="block"><span className="mb-1 block text-sm font-semibold text-slate-800">Kravas veids *</span><select value={selectedType.trim()} onChange={(event) => { updateRequest({ cargo_type: event.target.value, additional_notes: plainNotes }); setSelectedEditCargoCategoryId(""); }} className="form-input bg-white"><option value="">Izvēlies</option>{parents.map((item) => <option key={item.id} value={item.name}>{item.name}</option>)}</select></label>{categories.length > 0 && <div className="space-y-3 rounded-xl border border-slate-200 p-3">{selectedDetails.length > 0 && <div className="flex flex-wrap gap-2">{selectedDetails.map((item) => <span key={item} className="rounded-full bg-blue-50 px-3 py-1 text-sm text-blue-800">{item}</span>)}</div>}<select value={selectedEditCargoCategoryId} onChange={(event) => setSelectedEditCargoCategoryId(event.target.value)} className="form-input bg-white"><option value="">Izvēlies tehnikas vienību</option>{categories.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>{category && <div className="grid gap-1 sm:grid-cols-2">{weights.map((weight) => { const detail = `${category.name} ${weight.name}`; return <label key={weight.id} className="flex items-center gap-2 rounded-lg px-2 py-2"><input type="checkbox" checked={selectedDetails.includes(detail)} onChange={() => { const next = selectedDetails.includes(detail) ? selectedDetails.filter((item) => item !== detail) : [...selectedDetails, detail]; updateRequest({ cargo_type: selectedType.trim(), additional_notes: notesWithDetails(next) }); }} className="h-5 w-5 rounded" /><span className="text-sm">{weight.name}</span></label>; })}</div>}</div>}<EditField label="Papildu piezīmes" value={plainNotes} multiline onChange={(value) => updateRequest({ additional_notes: notesWithDetails(selectedDetails, value) })} /></div>;
-                })()}
-              </section>
+              <FormCard title="Kas jāved">
+                <div className="space-y-3">
+                  <CargoFields picker={cargo} cargoType={editCargoType} onCargoTypeChange={setEditCargoType} />
+                </div>
+              </FormCard>
+              <FormCard title="Papildinformācija">
+                <EditField label="Papildu piezīmes" value={plainNotes} multiline onChange={setPlainNotes} />
+              </FormCard>
               <div className="sticky bottom-0 z-20 flex flex-wrap justify-end gap-2 border-t border-slate-200 bg-slate-50 py-3">
                 <button
                   type="button"

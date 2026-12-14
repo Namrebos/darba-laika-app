@@ -1,4 +1,5 @@
 import { buildTaskNote } from "@/lib/cargoNote";
+import { saveCustomCargoCategories, saveCustomCargoWeights } from "@/lib/cargoCustom";
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabaseServerAdmin";
 import { isValidInternationalPhone } from "@/lib/phoneInput";
@@ -344,6 +345,10 @@ export async function PUT(
   if (error || !updatedRequest) {
     return NextResponse.json({ error: "Pieteikumu neizdevās saglabāt." }, { status: 400 });
   }
+
+  // Labošanā ievadītie jauni kravas veidi/svari ("Cits...") saglabājas tāpat kā jaunā pieteikumā.
+  const newCategoryIds = await saveCustomCargoCategories(adminClient, payload.custom_cargo_categories);
+  await saveCustomCargoWeights(adminClient, payload.custom_cargo_weights, newCategoryIds);
 
   let taskTitle = senderType === "company"
     ? shortPartnerName(text("sender_company_name"))
