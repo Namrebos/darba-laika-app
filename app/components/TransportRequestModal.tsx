@@ -3,7 +3,7 @@
 import dynamic from "next/dynamic";
 import Image from "next/image";
 import HeaderBlock from "@/app/components/request-blocks/HeaderBlock";
-import { FormCard, PartyFields, PartyView, splitPhone, type PartyForm } from "@/app/components/request-blocks/PartyBlock";
+import { FormCard, PartyFields, PartyView, RecipientBlock, splitPhone, type PartyForm } from "@/app/components/request-blocks/PartyBlock";
 import { phoneDigits } from "@/lib/phoneInput";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -347,84 +347,6 @@ function PhoneEditField({
         </span>
       )}
     </label>
-  );
-}
-
-function EditablePartySection({
-  title,
-  prefix,
-  request,
-  update,
-}: {
-  title: string;
-  prefix: "sender" | "recipient";
-  request: TransportRequest;
-  update: (changes: Partial<TransportRequest>) => void;
-}) {
-  const [suggestions, setSuggestions] = useState<{ name: string; registrationNumber: string; address?: string }[]>([]);
-  const [searchField, setSearchField] = useState<"name" | "registration" | null>(null);
-  const typeKey = `${prefix}_type` as "sender_type" | "recipient_type";
-  const type = request[typeKey];
-  const key = (name: string) => `${prefix}_${name}` as keyof TransportRequest;
-  const setText = (name: string, value: string) =>
-    update({ [key(name)]: value } as Partial<TransportRequest>);
-  const companyName = String(request[key("company_name")] || "");
-  const registrationNumber = String(request[key("registration_number")] || "");
-  useEffect(() => {
-    const query = (searchField === "registration" ? registrationNumber : companyName).trim();
-    if (!searchField || type !== "company" || query.length < 2) return setSuggestions([]);
-    const controller = new AbortController();
-    const timer = window.setTimeout(async () => {
-      const response = await fetch(`/api/companies?q=${encodeURIComponent(query)}`, { signal: controller.signal });
-      const result = await response.json();
-      setSuggestions(result.companies || []);
-    }, 250);
-    return () => { window.clearTimeout(timer); controller.abort(); };
-  }, [companyName, registrationNumber, searchField, type]);
-
-  const chooseCompany = (company: { name: string; registrationNumber: string; address?: string }) => {
-    update({
-      [key("company_name")]: company.name,
-      [key("registration_number")]: company.registrationNumber,
-      ...(prefix === "sender" && company.address
-        ? { sender_address: company.address }
-        : {}),
-    } as Partial<TransportRequest>);
-    setSearchField(null);
-    setSuggestions([]);
-  };
-
-  return (
-    <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-      <h3 className="mb-4 text-xl font-bold text-slate-900">{title}</h3>
-      <div className="space-y-4">
-        <label className="block">
-          <span className="mb-1 block text-sm font-semibold text-slate-800">Klienta veids</span>
-          <select
-            value={type}
-            onChange={(event) => update({ [typeKey]: event.target.value } as Partial<TransportRequest>)}
-            className="form-input bg-white"
-          >
-            <option value="private">Privātpersona</option>
-            <option value="company">Juridiska persona</option>
-          </select>
-        </label>
-        {type === "company" ? (
-          <>
-            <div className="relative"><label className="block"><span className="mb-1 block text-sm font-semibold text-slate-800">Uzņēmuma nosaukums *</span><input value={companyName} onFocus={() => setSearchField("name")} onChange={(e) => setText("company_name", e.target.value)} className="form-input bg-white" autoComplete="off" /></label>
-            {searchField === "name" && suggestions.length > 0 && <div className="absolute z-30 mt-1 max-h-52 w-full overflow-auto rounded-lg border bg-white shadow-xl">{suggestions.map((company) => <button type="button" key={`${company.registrationNumber}-${company.name}`} onPointerDown={(event) => { event.preventDefault(); chooseCompany(company); }} className="block w-full px-3 py-2 text-left hover:bg-blue-50"><strong>{company.name}</strong><span className="block text-xs text-slate-500">Reģ. Nr. {company.registrationNumber}</span></button>)}</div>}</div>
-            <div className="relative"><label className="block"><span className="mb-1 block text-sm font-semibold text-slate-800">Reģistrācijas/PVN numurs</span><input value={registrationNumber} onFocus={() => setSearchField("registration")} onChange={(event) => setText("registration_number", event.target.value)} className="form-input bg-white" autoComplete="off" /></label>
-            {searchField === "registration" && suggestions.length > 0 && <div className="absolute z-30 mt-1 max-h-52 w-full overflow-auto rounded-lg border bg-white shadow-xl">{suggestions.map((company) => <button type="button" key={`${company.registrationNumber}-${company.name}`} onPointerDown={(event) => { event.preventDefault(); chooseCompany(company); }} className="block w-full px-3 py-2 text-left hover:bg-blue-50"><strong>{company.name}</strong><span className="block text-xs text-slate-500">Reģ. Nr. {company.registrationNumber}</span></button>)}</div>}</div>
-          </>
-        ) : (
-          <div className="grid gap-3 sm:grid-cols-2">
-            <EditField label="Vārds" required value={String(request[key("first_name")] || "")} onChange={(value) => setText("first_name", value)} />
-            <EditField label="Uzvārds" value={String(request[key("last_name")] || "")} onChange={(value) => setText("last_name", value)} />
-          </div>
-        )}
-        <PhoneEditField value={String(request[key("phone")] || "")} onChange={(value) => setText("phone", value)} />
-      </div>
-    </section>
   );
 }
 
@@ -903,7 +825,23 @@ export default function TransportRequestModal({
                     </button>
                   )}
                 </div>
-                <EditablePartySection title="Saņēmējs" prefix="recipient" request={transportRequest} update={updateRequest} />
+                {partyForm && (
+                  <div>
+                    <RecipientBlock
+                      form={partyForm}
+                      update={updateParty}
+                      sameAsSender={
+                        partyForm.recipient_type === partyForm.sender_type &&
+                        partyForm.recipient_first_name === partyForm.sender_first_name &&
+                        partyForm.recipient_last_name === partyForm.sender_last_name &&
+                        partyForm.recipient_company_name === partyForm.sender_company_name &&
+                        partyForm.recipient_phone === partyForm.sender_phone
+                      }
+                      onSameAsSenderChange={() => {}}
+                      clearOnOpen={false}
+                    />
+                  </div>
+                )}
               </div>
               <div className="grid gap-4 md:grid-cols-2">
                 <EditableLocationSection title="Uzkraušana" prefix="pickup" request={transportRequest} update={updateRequest} markerColor="blue" />

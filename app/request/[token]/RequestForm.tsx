@@ -5,7 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import HeaderBlock from "@/app/components/request-blocks/HeaderBlock";
-import { FieldLabel, FormCard, PartyFields } from "@/app/components/request-blocks/PartyBlock";
+import { FieldLabel, FormCard, PartyFields, RecipientBlock } from "@/app/components/request-blocks/PartyBlock";
 import imageCompression from "browser-image-compression";
 import {
   ArrowLeft,
@@ -329,7 +329,6 @@ export default function RequestForm({
   const [partnerSaving, setPartnerSaving] = useState(false);
   const [partnerMessage, setPartnerMessage] = useState("");
   const [internalCanManagePartners, setInternalCanManagePartners] = useState(false);
-  const [recipientOpen, setRecipientOpen] = useState(false);
   const [recipientSameAsSender, setRecipientSameAsSender] = useState(true);
   const isPartnerRequest = Boolean(partnerPreset?.valid && partnerPreset.partner);
   const pickupReverseRequest = useRef(0);
@@ -853,37 +852,6 @@ export default function RequestForm({
     setSelectedPartnerId(String(partner.id));
     setPartnerSaving(false);
     setPartnerMessage("Partneris pievienots partneru sarakstam.");
-  };
-
-  const useSenderAsRecipient = () => {
-    setForm((current) => ({
-      ...current,
-      recipient_type: current.sender_type,
-      recipient_first_name: current.sender_first_name,
-      recipient_last_name: current.sender_last_name,
-      recipient_company_name: current.sender_company_name,
-      recipient_registration_number: current.sender_registration_number,
-      recipient_phone_code: current.sender_phone_code,
-      recipient_phone: current.sender_phone,
-    }));
-    setRecipientSameAsSender(false);
-  };
-
-  const editRecipient = () => {
-    if (recipientSameAsSender) {
-      setForm((current) => ({
-        ...current,
-        recipient_type: "private",
-        recipient_first_name: "",
-        recipient_last_name: "",
-        recipient_company_name: "",
-        recipient_registration_number: "",
-        recipient_phone_code: "+371",
-        recipient_phone: "",
-      }));
-    }
-    setRecipientSameAsSender(false);
-    setRecipientOpen(true);
   };
 
   const reverseRoute = () => {
@@ -1816,50 +1784,12 @@ export default function RequestForm({
               <p className="mt-3 text-sm text-green-700">{partnerMessage}</p>
             )}
           </FormCard>
-          <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
-            <button
-              type="button"
-              onClick={() =>
-                recipientOpen ? setRecipientOpen(false) : editRecipient()
-              }
-              className="flex w-full items-center justify-between gap-3 text-left"
-              aria-expanded={recipientOpen}
-            >
-              <span>
-                <span className="block text-xl font-bold text-slate-900">
-                  Saņēmējs
-                </span>
-                {!recipientOpen && (
-                  <span className="mt-1 block text-sm text-slate-500">
-                    {recipientSameAsSender
-                      ? "Tāds pats kā pasūtītājs"
-                      : form.recipient_type === "company"
-                        ? form.recipient_company_name || "Nav norādīts"
-                        : [form.recipient_first_name, form.recipient_last_name]
-                            .filter(Boolean)
-                            .join(" ") || "Nav norādīts"}
-                  </span>
-                )}
-              </span>
-              {recipientOpen ? (
-                <ChevronUp className="h-5 w-5 shrink-0" />
-              ) : (
-                <ChevronDown className="h-5 w-5 shrink-0" />
-              )}
-            </button>
-            {recipientOpen && (
-              <div className="mt-4 border-t border-slate-200 pt-4">
-                <PartyFields prefix="recipient" form={form} update={update} />
-                <button
-                  type="button"
-                  onClick={useSenderAsRecipient}
-                  className="mt-4 rounded-xl border border-blue-600 px-4 py-2 text-sm font-semibold text-blue-700"
-                >
-                  Izmantot pasūtītāja datus
-                </button>
-              </div>
-            )}
-          </section>
+          <RecipientBlock
+            form={form}
+            update={update}
+            sameAsSender={recipientSameAsSender}
+            onSameAsSenderChange={setRecipientSameAsSender}
+          />
             </>
           )}
           <FormCard title={isPartnerRequest ? "Krava" : "Kas jāved"}>

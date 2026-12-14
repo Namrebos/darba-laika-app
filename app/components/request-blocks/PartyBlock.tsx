@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Phone } from "lucide-react";
+import { ChevronDown, ChevronUp, Phone } from "lucide-react";
 import { countryCodes, isValidPhone, normalizePhoneInput } from "@/lib/phoneInput";
 
 /**
@@ -459,4 +459,88 @@ export function splitPhone(value: string | null | undefined) {
   const match = countryCodes.find(([code]) => compact.startsWith(code.slice(1)));
   const code = match?.[0] || "+371";
   return { code, number: compact ? compact.slice(code.length - 1) : "" };
+}
+
+/**
+ * 3. bloks "Saņēmējs": saliekama kartīte. Aizvērtā redz kopsavilkumu
+ * ("Tāds pats kā pasūtītājs" vai saņēmēja vārdu); atvērtā tie paši lauki kā pasūtītājam.
+ */
+export function RecipientBlock({
+  form,
+  update,
+  sameAsSender,
+  onSameAsSenderChange,
+  clearOnOpen = true,
+}: {
+  form: PartyForm;
+  update: (changes: Partial<PartyForm>) => void;
+  sameAsSender: boolean;
+  onSameAsSenderChange: (value: boolean) => void;
+  clearOnOpen?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+
+  const openEditor = () => {
+    if (sameAsSender && clearOnOpen) {
+      update({
+        recipient_type: "private",
+        recipient_first_name: "",
+        recipient_last_name: "",
+        recipient_company_name: "",
+        recipient_registration_number: "",
+        recipient_phone_code: "+371",
+        recipient_phone: "",
+      });
+    }
+    onSameAsSenderChange(false);
+    setOpen(true);
+  };
+
+  const copySender = () => {
+    update({
+      recipient_type: form.sender_type,
+      recipient_first_name: form.sender_first_name,
+      recipient_last_name: form.sender_last_name,
+      recipient_company_name: form.sender_company_name,
+      recipient_registration_number: form.sender_registration_number,
+      recipient_phone_code: form.sender_phone_code,
+      recipient_phone: form.sender_phone,
+    });
+    onSameAsSenderChange(false);
+  };
+
+  const summary = sameAsSender
+    ? "Tāds pats kā pasūtītājs"
+    : form.recipient_type === "company"
+      ? form.recipient_company_name || "Nav norādīts"
+      : [form.recipient_first_name, form.recipient_last_name].filter(Boolean).join(" ") || "Nav norādīts";
+
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+      <button
+        type="button"
+        onClick={() => (open ? setOpen(false) : openEditor())}
+        className="flex w-full items-center justify-between gap-3 text-left"
+        aria-expanded={open}
+      >
+        <span>
+          <span className="block text-xl font-bold text-slate-900">Saņēmējs</span>
+          {!open && <span className="mt-1 block text-sm text-slate-500">{summary}</span>}
+        </span>
+        {open ? <ChevronUp className="h-5 w-5 shrink-0" /> : <ChevronDown className="h-5 w-5 shrink-0" />}
+      </button>
+      {open && (
+        <div className="mt-4 border-t border-slate-200 pt-4">
+          <PartyFields prefix="recipient" form={form} update={update} />
+          <button
+            type="button"
+            onClick={copySender}
+            className="mt-4 rounded-xl border border-blue-600 px-4 py-2 text-sm font-semibold text-blue-700"
+          >
+            Izmantot pasūtītāja datus
+          </button>
+        </div>
+      )}
+    </section>
+  );
 }
