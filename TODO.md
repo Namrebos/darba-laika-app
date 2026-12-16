@@ -69,6 +69,34 @@ Mērķis: administratoram dzēšot lietotāju, kontrolēti izdzēst vai anonimiz
 - [ ] Novērst daļēji izdzēsta lietotāja vai bojātu datu saišu palikšanu kļūdas gadījumā.
 - [ ] Pārbaudīt dzēšanu testa datos pirms funkcijas publicēšanas.
 
+### A-007 — Elektronisko kravas pavadzīmju modulis
+
+Statuss: Plānots
+
+Mērķa termiņš: 2027. gada 9. jūlijs.
+
+Mērķis: izveidot juridiski atbilstošu elektronisko kravas pavadzīmju sistēmu Latvijas iekšzemes komercpārvadājumiem.
+
+- [ ] Izpētīt un precizēt Latvijas normatīvo aktu prasības.
+- [ ] Pilnveidot esošo pavadzīmes formu atbilstoši juridiskajām prasībām.
+- [ ] Automātiski aizpildīt pavadzīmes informāciju no brauciena pieteikuma.
+- [ ] Nodrošināt vairāku kravas vienību uzskaiti un automātisku kopējā svara aprēķinu.
+- [ ] Izpētīt juridiski derīgas elektroniskās parakstīšanas iespējas.
+- [ ] Maksimāli vienkāršot dokumentu apstiprināšanu šoferim un klientam.
+- [ ] Nodrošināt klientam iespēju apstiprināt dokumentu bez aplikācijas instalēšanas un reģistrācijas.
+- [ ] Izvērtēt biometriskās autentifikācijas iespējas.
+- [ ] Nodrošināt dokumentu integritāti, izmaiņu vēsturi, arhivēšanu un pieejamību bez interneta.
+- [ ] Izpētīt eFTI API pieejamību un integrācijas iespējas.
+- [ ] Maksimāli izvairīties no papildu abonēšanas un dokumentu parakstīšanas izmaksām.
+- [ ] Paredzēt iespēju nākotnē paplašināt moduli starptautiskajiem e-CMR pārvadājumiem.
+
+Provizoriskais grafiks:
+
+- Janvāris–marts: juridiskā un tehniskā izpēte.
+- Aprīlis–maijs: pavadzīmes formas un datubāzes pilnveidošana.
+- Jūnijs: parakstīšana, iespējamā API integrācija un testēšana.
+- Līdz 9. jūlijam: sagatavošana praktiskai lietošanai.
+
 ## Procesā
 
 ### A-003 — Partneru login, kopsavilkums un mēneša pārskats
