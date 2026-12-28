@@ -63,12 +63,27 @@ function getNonTaxableMinimum(year: number) {
   return year === 2026 ? 550 : 570;
 }
 
-const tableFrame = "w-full min-w-0 overflow-x-auto snap-x snap-mandatory [scroll-padding-left:7rem] rounded-xl border border-zinc-200 dark:border-zinc-700 lg:snap-none";
-const monthHeader = "sticky left-0 z-10 w-28 min-w-28 border-b border-r border-zinc-300 bg-zinc-100 p-2 text-left dark:border-zinc-700 dark:bg-zinc-800 lg:p-3";
-const monthCell = "sticky left-0 z-10 w-28 min-w-28 border-r border-zinc-200 bg-white p-2 font-medium group-even:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-950 dark:group-even:bg-zinc-900 lg:p-3";
-const columnHeader = "min-w-28 snap-start snap-always border-b border-r border-zinc-300 bg-zinc-100 p-2 text-right dark:border-zinc-700 dark:bg-zinc-800 lg:p-3";
-const dataCell = "min-w-28 border-r border-zinc-200 p-2 text-right tabular-nums whitespace-nowrap dark:border-zinc-800 lg:p-3";
-const rowStyle = "group odd:bg-white even:bg-zinc-50 dark:odd:bg-zinc-950 dark:even:bg-zinc-900";
+// The month column is outside the scrolling region, so it cannot move
+// with the numeric columns (including mobile Safari).
+const tableFrame = "grid w-full min-w-0 max-w-full grid-cols-[6.5rem_minmax(0,1fr)] items-start overflow-hidden rounded-xl border border-zinc-200 dark:border-zinc-700 sm:grid-cols-[7rem_minmax(0,1fr)]";
+const scrollFrame = "min-w-0 max-w-full overflow-x-auto overscroll-x-contain snap-x snap-mandatory lg:snap-none";
+const monthHeader = "h-11 whitespace-nowrap border-b border-r border-zinc-300 bg-zinc-100 px-2 text-left dark:border-zinc-700 dark:bg-zinc-800";
+const monthCell = "h-11 whitespace-nowrap border-r border-zinc-200 px-2 text-left font-medium dark:border-zinc-800";
+const columnHeader = "h-11 snap-start snap-always whitespace-nowrap border-b border-r border-zinc-300 bg-zinc-100 px-2 text-right dark:border-zinc-700 dark:bg-zinc-800";
+const groupHeader = "h-9 whitespace-nowrap border-b border-r border-zinc-300 bg-zinc-100 px-2 text-center dark:border-zinc-700 dark:bg-zinc-800";
+const dataCell = "h-11 whitespace-nowrap border-r border-zinc-200 px-2 text-right tabular-nums dark:border-zinc-800";
+const rowStyle = "odd:bg-white even:bg-zinc-50 dark:odd:bg-zinc-950 dark:even:bg-zinc-900";
+
+function FixedMonthColumn({ grouped = false }: { grouped?: boolean }) {
+  return (
+    <table className="w-full table-fixed border-separate border-spacing-0 text-sm" aria-label="Mēneši">
+      <thead><tr><th scope="col" className={monthHeader + (grouped ? " !h-[4.5rem]" : "")}>Mēnesis</th></tr></thead>
+      <tbody>{MONTHS.map((month) => (
+        <tr key={month} className={rowStyle}><th scope="row" className={monthCell}>{month}</th></tr>
+      ))}</tbody>
+    </table>
+  );
+}
 
 const money = new Intl.NumberFormat("lv-LV", {
   style: "currency",
@@ -337,7 +352,7 @@ export default function CalculatorsPage() {
   }
 
   return (
-    <div className="mx-auto w-full min-w-0 max-w-[1500px] space-y-6 p-4">
+    <div className="mx-auto w-full min-w-0 max-w-[1500px] space-y-4 sm:space-y-6 sm:p-4">
       <div>
         <h1 className="text-2xl font-bold">Algu kalkulatori</h1>
         <p className="mt-1 text-sm text-zinc-500">
@@ -345,13 +360,13 @@ export default function CalculatorsPage() {
         </p>
       </div>
 
-      <div className="grid gap-4 rounded-xl border border-zinc-200 p-4 dark:border-zinc-700 sm:grid-cols-2 lg:grid-cols-6">
-        <label className="space-y-1 sm:col-span-2">
+      <div className="grid w-full min-w-0 max-w-full grid-cols-2 gap-3 rounded-xl border border-zinc-200 p-3 dark:border-zinc-700 lg:grid-cols-6 lg:gap-4 lg:p-4">
+        <label className="col-span-2 min-w-0 space-y-1">
           <span className="text-sm font-medium">Lietotājs</span>
           <select
             value={selectedUserId}
             onChange={(event) => setSelectedUserId(event.target.value)}
-            className="w-full rounded border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-600 dark:bg-zinc-800"
+            className="block w-full min-w-0 max-w-full rounded border border-zinc-300 bg-white px-2 py-2 text-base dark:border-zinc-600 dark:bg-zinc-800 sm:px-3"
           >
             {users.map((user) => (
               <option key={user.id} value={user.id}>
@@ -361,7 +376,7 @@ export default function CalculatorsPage() {
           </select>
         </label>
 
-        <label className="space-y-1">
+        <label className="min-w-0 space-y-1">
           <span className="text-sm font-medium">Stundas likme</span>
           <input
             type="number"
@@ -369,11 +384,11 @@ export default function CalculatorsPage() {
             step="0.5"
             value={hourlyRate}
             onChange={(event) => setHourlyRate(Math.max(0, Number(event.target.value)))}
-            className="w-full rounded border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-600 dark:bg-zinc-800"
+            className="block w-full min-w-0 max-w-full rounded border border-zinc-300 bg-white px-2 py-2 text-base dark:border-zinc-600 dark:bg-zinc-800 sm:px-3"
           />
         </label>
 
-        <label className="space-y-1">
+        <label className="min-w-0 space-y-1">
           <span className="text-sm font-medium">Ofic. likme</span>
           <input
             type="number"
@@ -385,26 +400,26 @@ export default function CalculatorsPage() {
                 Math.max(0, Number(event.target.value)),
               )
             }
-            className="w-full rounded border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-600 dark:bg-zinc-800"
+            className="block w-full min-w-0 max-w-full rounded border border-zinc-300 bg-white px-2 py-2 text-base dark:border-zinc-600 dark:bg-zinc-800 sm:px-3"
           />
         </label>
 
         <label className="min-w-0 space-y-1">
           <span className="text-sm font-medium">Gads</span>
           <select value={selectedYear} onChange={(event) => setSelectedYear(Number(event.target.value))}
-            className="w-full rounded border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-600 dark:bg-zinc-800">
+            className="block w-full min-w-0 max-w-full rounded border border-zinc-300 bg-white px-2 py-2 text-base dark:border-zinc-600 dark:bg-zinc-800 sm:px-3">
             {YEARS.map((year) => <option key={year} value={year}>{year}</option>)}
           </select>
         </label>
-        <label className="min-w-0 space-y-1 sm:col-span-2">
+        <label className="col-span-2 min-w-0 space-y-1">
           <span className="text-sm font-medium">Algas scenārijs</span>
           <select value={salaryScenario} onChange={(event) => setSalaryScenario(event.target.value as SalaryScenario)}
-            className="w-full rounded border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-600 dark:bg-zinc-800">
+            className="block w-full min-w-0 max-w-full rounded border border-zinc-300 bg-white px-2 py-2 text-base dark:border-zinc-600 dark:bg-zinc-800 sm:px-3">
             {SCENARIOS.map((scenario) => <option key={scenario.key} value={scenario.key}>{scenario.label}</option>)}
           </select>
         </label>
 
-        <label className="space-y-1">
+        <label className="min-w-0 space-y-1">
           <span className="text-sm font-medium">Apgādājamie</span>
           <input
             type="number"
@@ -412,11 +427,11 @@ export default function CalculatorsPage() {
             step="1"
             value={dependants}
             onChange={(event) => setDependants(Math.max(0, Math.floor(Number(event.target.value))))}
-            className="w-full rounded border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-600 dark:bg-zinc-800"
+            className="block w-full min-w-0 max-w-full rounded border border-zinc-300 bg-white px-2 py-2 text-base dark:border-zinc-600 dark:bg-zinc-800 sm:px-3"
           />
         </label>
 
-        <label className="flex items-center gap-2 sm:col-span-2">
+        <label className="col-span-2 flex min-w-0 items-center gap-2">
           <input
             type="checkbox"
             checked={taxBookSubmitted}
@@ -426,59 +441,68 @@ export default function CalculatorsPage() {
         </label>
       </div>
 
-      <div className={tableFrame} tabIndex={0} aria-label="Mēnešu algu tabula" role="region">
-        <table className="w-full min-w-[42rem] table-fixed border-separate border-spacing-0 text-sm lg:min-w-0">
-          <thead>
-            <tr>
-              <th scope="col" className={monthHeader}>Mēnesis</th>
-              {["Norma", "Pamatstundas", "Virsstundas", "Alga", "Izmaksa"].map((heading) => (
-                <th scope="col" key={heading} className={columnHeader}>{heading}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={row.month} className={rowStyle}>
-                <th scope="row" className={monthCell + " text-left"}>{row.month}</th>
-                <td className={dataCell}>{formatHours(row.normHours)}</td>
-                <td className={dataCell}>{dataReady ? formatHours(row.regularHours) : "—"}</td>
-                <td className={dataCell}>{dataReady ? formatHours(row.overtimeHours) : "—"}</td>
-                <td className={dataCell + " font-semibold"}>{dataReady ? money.format(row[salaryScenario]) : "—"}</td>
-                <td className={dataCell + " text-zinc-500"} aria-label="Izmaksa vēl nav pieejama">—</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <p className="text-xs text-zinc-500 lg:hidden">Pavelc tabulu uz sāniem, lai redzētu pārējās kolonnas.</p>
-
-      <details className="min-w-0 rounded-xl border border-zinc-200 p-3 dark:border-zinc-700">
-        <summary className="cursor-pointer rounded p-1 text-lg font-semibold">Salīdzini algas</summary>
-        <div className={tableFrame + " mt-3"} tabIndex={0} role="region" aria-label="Algu scenāriju salīdzinājums">
-          <table className="w-full min-w-[47rem] table-fixed border-separate border-spacing-0 text-sm lg:min-w-0">
+      <div className={tableFrame}>
+        <FixedMonthColumn />
+        <div className={scrollFrame} tabIndex={0} aria-label="Mēnešu algu tabulas vērtības" role="region">
+          <table className="w-full min-w-[40rem] table-fixed border-separate border-spacing-0 text-sm lg:min-w-0">
             <thead>
               <tr>
-                <th scope="col" className={monthHeader}>Mēnesis</th>
-                {SCENARIOS.map((scenario) => <th scope="col" key={scenario.key} className={columnHeader}>{scenario.label}</th>)}
+                {["Norma", "Pamatstundas", "Virsstundas", "Alga", "Izmaksa"].map((heading) => (
+                  <th scope="col" key={heading} className={columnHeader}>{heading}</th>
+                ))}
               </tr>
             </thead>
             <tbody>
               {rows.map((row) => (
-                <tr key={row.month} className={rowStyle}>
-                  <th scope="row" className={monthCell + " text-left"}>{row.month}</th>
-                  {SCENARIOS.map((scenario) => (
-                    <td key={scenario.key} className={dataCell + " font-semibold"}>{dataReady ? money.format(row[scenario.key]) : "—"}</td>
-                  ))}
+                <tr key={row.month} aria-label={row.month} className={rowStyle}>
+                  <td className={dataCell}>{formatHours(row.normHours)}</td>
+                  <td className={dataCell}>{dataReady ? formatHours(row.regularHours) : "—"}</td>
+                  <td className={dataCell}>{dataReady ? formatHours(row.overtimeHours) : "—"}</td>
+                  <td className={dataCell + " font-semibold"}>{dataReady ? money.format(row[salaryScenario]) : "—"}</td>
+                  <td className={dataCell + " text-zinc-500"} aria-label="Izmaksa vēl nav pieejama">—</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+      </div>
+      <p className="text-xs text-zinc-500 lg:hidden">Pavelc tabulas vērtības uz sāniem, lai redzētu pārējās kolonnas.</p>
+
+      <details className="w-full min-w-0 max-w-full rounded-xl border border-zinc-200 p-2 dark:border-zinc-700 sm:p-3">
+        <summary className="cursor-pointer rounded p-1 text-lg font-semibold">Salīdzini algas</summary>
+        <div className={tableFrame + " mt-3"}>
+          <FixedMonthColumn grouped />
+          <div className={scrollFrame} tabIndex={0} role="region" aria-label="Algu scenāriju salīdzinājums">
+            <table className="w-full min-w-[28rem] table-fixed border-separate border-spacing-0 text-sm lg:min-w-0">
+              <colgroup span={2} /><colgroup span={2} />
+              <thead>
+                <tr>
+                  <th scope="colgroup" colSpan={2} className={groupHeader}>Visa oficiāli</th>
+                  <th scope="colgroup" colSpan={2} className={groupHeader}>Saliktā</th>
+                </tr>
+                <tr>
+                  {SCENARIOS.map((scenario, index) => (
+                    <th scope="col" key={scenario.key} className={columnHeader + " !h-9 text-center"}>{index % 2 === 0 ? "1,5×" : "2×"}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <tr key={row.month} aria-label={row.month} className={rowStyle}>
+                    {SCENARIOS.map((scenario) => (
+                      <td key={scenario.key} className={dataCell + " font-semibold"}>{dataReady ? money.format(row[scenario.key]) : "—"}</td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
       </details>
 
       <section className="space-y-3">
         <h2 className="text-lg font-semibold">Pusdienas</h2>
-        <div className="grid items-end gap-4 rounded-xl border border-zinc-200 p-4 dark:border-zinc-700 sm:grid-cols-2">
+        <div className="grid w-full min-w-0 max-w-full grid-cols-1 items-end gap-3 rounded-xl border border-zinc-200 p-3 dark:border-zinc-700 sm:grid-cols-2">
           <label className="flex min-h-10 items-center gap-2">
             <input
               type="checkbox"
@@ -489,7 +513,7 @@ export default function CalculatorsPage() {
             <span className="text-sm font-medium">Apmaksātas pusdienas</span>
           </label>
 
-          <label className="space-y-1">
+          <label className="min-w-0 space-y-1">
             <span className="block text-sm font-medium">Likme dienā</span>
             <input
               type="number"
@@ -499,7 +523,7 @@ export default function CalculatorsPage() {
               onChange={(event) =>
                 setMealRate(Math.max(0, Number(event.target.value)))
               }
-              className="w-full rounded border border-zinc-300 bg-white px-3 py-2 dark:border-zinc-600 dark:bg-zinc-800"
+              className="block w-full min-w-0 max-w-full rounded border border-zinc-300 bg-white px-2 py-2 text-base dark:border-zinc-600 dark:bg-zinc-800 sm:px-3"
             />
           </label>
         </div>
