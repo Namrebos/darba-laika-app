@@ -1,6 +1,6 @@
 # Darba laika app — centrālais TODO
 
-Šis ir vienīgais aktuālais aplikācijas darbu saraksts. Darbi ir sadalīti divās neatkarīgās plūsmās:
+Šis ir vienīgais aktuālais aplikācijas darbu saraksts. Projekta pārskats ir [INDEX.md](INDEX.md), darba un dokumentācijas uzturēšanas noteikumi — [AGENTS.md](AGENTS.md). Darbi ir sadalīti divās neatkarīgās plūsmās:
 
 1. **Attīstība/uzlabojumi** — jaunas funkcijas un esošās aplikācijas pilnveidošana.
 2. **Fix/kļūdu labojumi** — testējot vai ikdienas darbā atrastas kļūdas.
