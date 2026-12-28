@@ -16,6 +16,7 @@ Darba laika, braucienu un pārvadājumu pieteikumu pārvaldība vienā lietotnē
 | [DECISIONS.md](DECISIONS.md) | Apstiprināti lēmumi un to pamatojums |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Tehniskā uzbūve un galvenie moduļi |
 | [AGENTS.md](AGENTS.md) | Darba un dokumentācijas uzturēšanas noteikumi |
+| [WEBSITE.md](WEBSITE.md) | Nākotnes publiskās uzņēmuma mājaslapas koncepcija (TODO A-008) |
 | [Iespējamā optimizācija.md](Iespējamā%20optimiz%C4%81cija.md) | Tehniskās optimizācijas kandidāti (saistīti ar TODO A-005) |
 
 ## Darba organizācija

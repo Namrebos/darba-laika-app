@@ -5,7 +5,8 @@
 ## [Unreleased]
 
 - Ieviesta dokumentācijas struktūra: INDEX, TODO, CHANGELOG, DECISIONS, ARCHITECTURE un AGENTS.
-- Esošie TODO darbi un statusi saglabāti.
+- Esošie TODO darbi un statusi saglabāti; pievienots jauns mājaslapas kandidāts A-008.
+- Fiksēta nākotnes mājaslapas koncepcija WEBSITE.md un lēmums neintegrēt ClickUp. Nav lietotnes funkcionalitātes izmaiņu.
 
 ## 2026-12-28 — main atskaites punkts
 

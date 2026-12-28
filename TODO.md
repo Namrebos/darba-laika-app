@@ -23,6 +23,17 @@ Katru darbu abās plūsmās virzām secīgi: **Jauns → Plānots → Procesā �
 
 Šeit pievienojam jaunas idejas un uzlabojumus, kuriem vēl nav noteikta prioritāte.
 
+### A-008 — Publiskā uzņēmuma mājaslapa
+
+Mērķis: informatīva uzņēmuma mājaslapa ar autoservisa un transporta pakalpojumiem, autoparka profiliem, vizualizācijām, galeriju un klientu pieteikumiem esošajā sistēmā.
+
+- [ ] Precizēt mājaslapas saturu un struktūru.
+- [ ] Sagatavot pārbaudītus transportlīdzekļu parametrus un vizuālos materiālus.
+- [ ] Precizēt pieteikumu integrāciju un piekļuvi esošajai lietotnei.
+- [ ] Vienoties par izstrādes prioritāti un apjomu.
+
+Detalizētā koncepcija: [WEBSITE.md](WEBSITE.md). Prioritāte un termiņš vēl nav noteikti.
+
 ## Plānots — prioritārā secībā
 
 ### A-001 — Kravas veida precizēšana un meklēšanas uzlabošana
