@@ -29,6 +29,22 @@ type MonthHours = {
   workdays: number;
 };
 
+type RatePeriod = {
+  effective_from: string;
+  hourly_rate: number;
+  official_hourly_rate: number;
+};
+
+const DEFAULT_RATES = { hourly_rate: 10, official_hourly_rate: 8.5 };
+function monthKey(year: number, month: number) {
+  return `${year}-${String(month + 1).padStart(2, "0")}-01`;
+}
+
+function resolveRates(periods: RatePeriod[], year: number, month: number) {
+  const key = monthKey(year, month);
+  return periods.find((period) => period.effective_from <= key) ?? DEFAULT_RATES;
+}
+
 const MONTHS = [
   "Janvāris",
   "Februāris",
@@ -129,8 +145,16 @@ export default function CalculatorsPage() {
   const [loading, setLoading] = useState(true);
   const [users, setUsers] = useState<SummaryUser[]>([]);
   const [selectedUserId, setSelectedUserId] = useState("");
-  const [hourlyRate, setHourlyRate] = useState(10);
-  const [officialHourlyRate, setOfficialHourlyRate] = useState(8.5);
+  const [authUserId, setAuthUserId] = useState("");
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [ratePeriods, setRatePeriods] = useState<RatePeriod[]>([]);
+  const [ratesLoadedFor, setRatesLoadedFor] = useState("");
+  const [rateError, setRateError] = useState("");
+  const [rateNotice, setRateNotice] = useState("");
+  const [rateMonth, setRateMonth] = useState(new Date().getMonth());
+  const [hourlyRate, setHourlyRate] = useState("10");
+  const [officialHourlyRate, setOfficialHourlyRate] = useState("8.5");
+  const [savingRates, setSavingRates] = useState(false);
   const [selectedYear, setSelectedYear] = useState(Math.max(MIN_YEAR, new Date().getFullYear()));
   const [salaryScenario, setSalaryScenario] = useState<SalaryScenario>("officialPlusExtraB");
   const [loadedKey, setLoadedKey] = useState("");
@@ -176,6 +200,8 @@ export default function CalculatorsPage() {
 
       const { data } = await supabase.rpc("get_accessible_summary_users");
       const availableUsers = (data || []) as SummaryUser[];
+      setAuthUserId(authData.user.id);
+      setIsAdmin(profile.role === "admin");
       setUsers(availableUsers);
       setSelectedUserId(availableUsers[0]?.id || "");
       setAllowed(true);
@@ -276,7 +302,77 @@ export default function CalculatorsPage() {
     return () => { cancelled = true; };
   }, [selectedUserId, selectedYear]);
 
+  useEffect(() => {
+    let cancelled = false;
+    setRatePeriods([]);
+    setRatesLoadedFor("");
+    setRateError("");
+    setRateNotice("");
+    if (!selectedUserId) return;
+    async function loadRatePeriods() {
+      const { data, error } = await supabase
+        .from("user_salary_rate_periods")
+        .select("effective_from, hourly_rate, official_hourly_rate")
+        .eq("user_id", selectedUserId)
+        .order("effective_from", { ascending: false });
+      if (cancelled) return;
+      if (error) {
+        setRateError("Neizdevās ielādēt likmju vēsturi. Algu summas netiek rādītas.");
+        return;
+      }
+      setRatePeriods((data || []).map((period) => ({
+        effective_from: period.effective_from,
+        hourly_rate: Number(period.hourly_rate),
+        official_hourly_rate: Number(period.official_hourly_rate),
+      })));
+      setRatesLoadedFor(selectedUserId);
+    }
+    void loadRatePeriods();
+    return () => { cancelled = true; };
+  }, [selectedUserId]);
+
+  useEffect(() => {
+    const currentRates = resolveRates(ratePeriods, selectedYear, rateMonth);
+    setHourlyRate(String(currentRates.hourly_rate));
+    setOfficialHourlyRate(String(currentRates.official_hourly_rate));
+  }, [ratePeriods, selectedYear, rateMonth]);
+
+  const ratesReady = Boolean(selectedUserId) && ratesLoadedFor === selectedUserId;
+  const canEditRates = Boolean(selectedUserId) && (selectedUserId === authUserId || isAdmin);
+
+  async function saveRates() {
+    if (!ratesReady || !canEditRates || savingRates) return;
+    const rate = Number(hourlyRate);
+    const officialRate = Number(officialHourlyRate);
+    if (!hourlyRate.trim() || !officialHourlyRate.trim() || !Number.isFinite(rate) || !Number.isFinite(officialRate) || rate < 0 || officialRate < 0 || rate > 10000 || officialRate > 10000) {
+      setRateNotice("Ievadi derīgas likmes no 0 līdz 10 000 €.");
+      return;
+    }
+    const effectiveFrom = monthKey(selectedYear, rateMonth);
+    const entry = { effective_from: effectiveFrom, hourly_rate: roundMoney(rate), official_hourly_rate: roundMoney(officialRate) };
+    setSavingRates(true);
+    setRateNotice("");
+    try {
+      const { error } = await supabase.from("user_salary_rate_periods").upsert(
+        { user_id: selectedUserId, ...entry },
+        { onConflict: "user_id,effective_from" },
+      );
+      if (error) throw error;
+      setRatePeriods((previous) => [
+        ...previous.filter((period) => period.effective_from !== effectiveFrom),
+        entry,
+      ].sort((a, b) => b.effective_from.localeCompare(a.effective_from)));
+      setRateNotice(`Likmes saglabātas no ${MONTHS[rateMonth]} ${selectedYear}.`);
+    } catch (error) {
+      console.error("Salary rate save error:", error);
+      setRateNotice("Neizdevās saglabāt likmes.");
+    } finally {
+      setSavingRates(false);
+    }
+  }
+
   const dataReady = !loading && loadedKey === `${selectedUserId}:${selectedYear}`;
+  const salaryReady = dataReady && ratesReady;
 
   const rows = useMemo(
     () =>
@@ -284,43 +380,26 @@ export default function CalculatorsPage() {
         const regularHours = hoursByMonth[index].regular;
         const overtimeHours = hoursByMonth[index].overtime;
         const normHours = monthlyNormHours(selectedYear, index);
+        const rates = resolveRates(ratePeriods, selectedYear, index);
+        const hourlyRate = rates.hourly_rate;
+        const officialHourlyRate = rates.official_hourly_rate;
+        const worked = regularHours !== 0 || overtimeHours !== 0;
         const mealAllowance = paidMeals
           ? roundMoney(hoursByMonth[index].workdays * mealRate)
           : 0;
 
+        const fullGross = (multiplier: number) =>
+          regularHours * hourlyRate + overtimeHours * hourlyRate * multiplier;
+        const fullyOfficialNet = (multiplier: number) =>
+          calculateNetSalary(fullGross(multiplier), taxBookSubmitted, dependants, selectedYear);
         const fullyOfficial = (multiplier: number) =>
-          roundMoney(
-            calculateNetSalary(
-              regularHours * hourlyRate +
-                overtimeHours * hourlyRate * multiplier,
-              taxBookSubmitted,
-              dependants,
-              selectedYear,
-            ) + mealAllowance,
-          );
-
-        const officialPlusExtra = (multiplier: number) => {
-          if (regularHours === 0 && overtimeHours === 0) {
-            return mealAllowance;
-          }
-
-          const officialGross = normHours * officialHourlyRate;
-          const fullGross =
-            regularHours * hourlyRate +
-            overtimeHours * hourlyRate * multiplier;
-          const extraPart = fullGross - officialGross;
-
-          return roundMoney(
-            calculateNetSalary(
-              officialGross,
-              taxBookSubmitted,
-              dependants,
-              selectedYear,
-            ) +
-              extraPart +
-              mealAllowance,
-          );
-        };
+          roundMoney(fullyOfficialNet(multiplier) + mealAllowance);
+        const officialGross = worked ? normHours * officialHourlyRate : 0;
+        const mixedOfficialNet = calculateNetSalary(officialGross, taxBookSubmitted, dependants, selectedYear);
+        const extraPart = (multiplier: number) =>
+          worked ? roundMoney(fullGross(multiplier) - officialGross) : 0;
+        const officialPlusExtra = (multiplier: number) =>
+          roundMoney(mixedOfficialNet + extraPart(multiplier) + mealAllowance);
 
         return {
           month,
@@ -331,15 +410,26 @@ export default function CalculatorsPage() {
           fullyOfficialB: fullyOfficial(multiplierB),
           officialPlusExtraA: officialPlusExtra(multiplierA),
           officialPlusExtraB: officialPlusExtra(multiplierB),
+          netByScenario: {
+            fullyOfficialA: fullyOfficialNet(multiplierA),
+            fullyOfficialB: fullyOfficialNet(multiplierB),
+            officialPlusExtraA: mixedOfficialNet,
+            officialPlusExtraB: mixedOfficialNet,
+          },
+          payoutByScenario: {
+            fullyOfficialA: 0,
+            fullyOfficialB: 0,
+            officialPlusExtraA: extraPart(multiplierA),
+            officialPlusExtraB: extraPart(multiplierB),
+          },
         };
       }),
     [
       dependants,
-      hourlyRate,
+      ratePeriods,
       hoursByMonth,
       multiplierA,
       multiplierB,
-      officialHourlyRate,
       mealRate,
       paidMeals,
       taxBookSubmitted,
@@ -365,6 +455,7 @@ export default function CalculatorsPage() {
           <span className="text-sm font-medium">Lietotājs</span>
           <select
             value={selectedUserId}
+            disabled={savingRates}
             onChange={(event) => setSelectedUserId(event.target.value)}
             className="block w-full min-w-0 max-w-full rounded border border-zinc-300 bg-white px-2 py-2 text-base dark:border-zinc-600 dark:bg-zinc-800 sm:px-3"
           >
@@ -381,9 +472,10 @@ export default function CalculatorsPage() {
           <input
             type="number"
             min="0"
-            step="0.5"
+            step="0.01"
             value={hourlyRate}
-            onChange={(event) => setHourlyRate(Math.max(0, Number(event.target.value)))}
+            disabled={!ratesReady || !canEditRates || savingRates}
+            onChange={(event) => setHourlyRate(event.target.value)}
             className="block w-full min-w-0 max-w-full rounded border border-zinc-300 bg-white px-2 py-2 text-base dark:border-zinc-600 dark:bg-zinc-800 sm:px-3"
           />
         </label>
@@ -393,24 +485,37 @@ export default function CalculatorsPage() {
           <input
             type="number"
             min="0"
-            step="0.5"
+            step="0.01"
             value={officialHourlyRate}
-            onChange={(event) =>
-              setOfficialHourlyRate(
-                Math.max(0, Number(event.target.value)),
-              )
-            }
+            disabled={!ratesReady || !canEditRates || savingRates}
+            onChange={(event) => setOfficialHourlyRate(event.target.value)}
             className="block w-full min-w-0 max-w-full rounded border border-zinc-300 bg-white px-2 py-2 text-base dark:border-zinc-600 dark:bg-zinc-800 sm:px-3"
           />
         </label>
 
         <label className="min-w-0 space-y-1">
           <span className="text-sm font-medium">Gads</span>
-          <select value={selectedYear} onChange={(event) => setSelectedYear(Number(event.target.value))}
+          <select value={selectedYear} disabled={savingRates} onChange={(event) => { setSelectedYear(Number(event.target.value)); setRateNotice(""); }}
             className="block w-full min-w-0 max-w-full rounded border border-zinc-300 bg-white px-2 py-2 text-base dark:border-zinc-600 dark:bg-zinc-800 sm:px-3">
             {YEARS.map((year) => <option key={year} value={year}>{year}</option>)}
           </select>
         </label>
+        <label className="min-w-0 space-y-1">
+          <span className="text-sm font-medium">Likmes spēkā no</span>
+          <select value={rateMonth} disabled={savingRates} onChange={(event) => { setRateMonth(Number(event.target.value)); setRateNotice(""); }}
+            className="block w-full min-w-0 max-w-full rounded border border-zinc-300 bg-white px-2 py-2 text-base dark:border-zinc-600 dark:bg-zinc-800">
+            {MONTHS.map((month, index) => <option key={month} value={index}>{month} {selectedYear}</option>)}
+          </select>
+        </label>
+        <div className="col-span-2 min-w-0">
+          <button type="button" onClick={saveRates} disabled={!ratesReady || !canEditRates || savingRates}
+            className="w-full rounded-lg bg-blue-600 px-3 py-2 text-sm font-medium text-white disabled:opacity-50">
+            {savingRates ? "Saglabā..." : "Saglabāt likmes"}
+          </button>
+          <p className="mt-1 text-xs text-zinc-500">Likmes sākas izvēlētajā mēnesī un ir spēkā līdz nākamajām izmaiņām. Iepriekšējie mēneši nemainās.</p>
+          {rateNotice && <p role="status" className={`mt-1 text-sm ${rateNotice.startsWith("Likmes saglabātas") ? "text-green-700 dark:text-green-400" : "text-red-600"}`}>{rateNotice}</p>}
+          {rateError && <p role="alert" className="mt-1 text-sm text-red-600">{rateError}</p>}
+        </div>
         <label className="col-span-2 min-w-0 space-y-1">
           <span className="text-sm font-medium">Algas scenārijs</span>
           <select value={salaryScenario} onChange={(event) => setSalaryScenario(event.target.value as SalaryScenario)}
@@ -441,13 +546,28 @@ export default function CalculatorsPage() {
         </label>
       </div>
 
+      <details className="w-full min-w-0 rounded-xl border border-zinc-200 p-3 dark:border-zinc-700">
+        <summary className="cursor-pointer font-semibold">Likmju vēsture</summary>
+        <div className="mt-2 space-y-2 text-sm">
+          {!ratesReady ? <p className="text-zinc-500">Likmes vēl nav ielādētas.</p> : <>
+            <div className="text-zinc-500">Sākotnējās likmes: {money.format(DEFAULT_RATES.hourly_rate)}/h · ofic. {money.format(DEFAULT_RATES.official_hourly_rate)}/h</div>
+            {ratePeriods.slice().reverse().map((period) => (
+              <div key={period.effective_from} className="flex flex-wrap items-center justify-between gap-1 border-t border-zinc-200 pt-2 dark:border-zinc-700">
+                <span>{period.effective_from.slice(0, 7)}</span>
+                <span>{money.format(period.hourly_rate)}/h · ofic. {money.format(period.official_hourly_rate)}/h</span>
+              </div>
+            ))}
+          </>}
+        </div>
+      </details>
+
       <div className={tableFrame}>
         <FixedMonthColumn />
         <div className={scrollFrame} tabIndex={0} aria-label="Mēnešu algu tabulas vērtības" role="region">
-          <table className="w-full min-w-[40rem] table-fixed border-separate border-spacing-0 text-sm lg:min-w-0">
+          <table className="w-full min-w-[48rem] table-fixed border-separate border-spacing-0 text-sm lg:min-w-0">
             <thead>
               <tr>
-                {["Norma", "Pamatstundas", "Virsstundas", "Alga", "Izmaksa"].map((heading) => (
+                {["Norma", "Pamatstundas", "Virsstundas", "Alga", "Ofic. Neto", "Izmaksa"].map((heading) => (
                   <th scope="col" key={heading} className={columnHeader}>{heading}</th>
                 ))}
               </tr>
@@ -458,8 +578,9 @@ export default function CalculatorsPage() {
                   <td className={dataCell}>{formatHours(row.normHours)}</td>
                   <td className={dataCell}>{dataReady ? formatHours(row.regularHours) : "—"}</td>
                   <td className={dataCell}>{dataReady ? formatHours(row.overtimeHours) : "—"}</td>
-                  <td className={dataCell + " font-semibold"}>{dataReady ? money.format(row[salaryScenario]) : "—"}</td>
-                  <td className={dataCell + " text-zinc-500"} aria-label="Izmaksa vēl nav pieejama">—</td>
+                  <td className={dataCell + " font-semibold"}>{salaryReady ? money.format(row[salaryScenario]) : "—"}</td>
+                  <td className={dataCell}>{salaryReady ? money.format(row.netByScenario[salaryScenario]) : "—"}</td>
+                  <td className={dataCell}>{salaryReady ? money.format(row.payoutByScenario[salaryScenario]) : "—"}</td>
                 </tr>
               ))}
             </tbody>
@@ -490,7 +611,7 @@ export default function CalculatorsPage() {
                 {rows.map((row) => (
                   <tr key={row.month} aria-label={row.month} className={rowStyle}>
                     {SCENARIOS.map((scenario) => (
-                      <td key={scenario.key} className={dataCell + " font-semibold"}>{dataReady ? money.format(row[scenario.key]) : "—"}</td>
+                      <td key={scenario.key} className={dataCell + " font-semibold"}>{salaryReady ? money.format(row[scenario.key]) : "—"}</td>
                     ))}
                   </tr>
                 ))}
@@ -539,7 +660,7 @@ export default function CalculatorsPage() {
           neapliekamais minimums {getNonTaxableMinimum(selectedYear)} € un 250 € atvieglojums par apgādājamo.
         </p>
         <p>
-          Aprēķins ir informatīvs un neaizstāj grāmatvedības algas aprēķinu. Saliktās algas scenārijs saglabāts tikai salīdzināšanai; tas nav nodokļu atbrīvojuma pamatojums.
+          Aprēķins ir informatīvs un neaizstāj grāmatvedības algas aprēķinu. Saliktās algas scenārijs saglabāts tikai salīdzināšanai; tas nav nodokļu atbrīvojuma pamatojums. Izmaksa rāda aprēķināto starpību starp kopējo un oficiālo bruto daļu, nevis reģistrētu maksājumu.
         </p>
         <p>Norma: standarta 5 dienu darba nedēļa ar Latvijas svētku dienām un pirmssvētku saīsinājumiem; individuāli pārceltās darba dienas un vēl neizziņotās svētku dienas nav iekļautas.</p>
       </div>
