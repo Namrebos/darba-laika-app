@@ -1,3 +1,5 @@
+import { isLatviaNonWorkingDay, isPreHolidayWorkday } from "./workCalendar";
+
 export function roundToQuarterHour(minutes: number): number {
   return Math.round((minutes / 60) * 4) / 4;
 }
@@ -68,7 +70,7 @@ export function calculateWorkHours(
       0,
       (segmentEnd.getTime() - cursor.getTime()) / 60_000,
     );
-    const isWeekend = cursor.getDay() === 0 || cursor.getDay() === 6;
+    const isWeekend = isLatviaNonWorkingDay(cursor);
 
     if (isWeekend) {
       overtimeMinutes += segmentMinutes;
@@ -76,7 +78,7 @@ export function calculateWorkHours(
       const regularStartAt = new Date(dayStart);
       regularStartAt.setMinutes(baseStartMinutes);
       const regularEndAt = new Date(dayStart);
-      regularEndAt.setMinutes(baseEndMinutes);
+      regularEndAt.setMinutes(Math.max(baseStartMinutes, baseEndMinutes - (isPreHolidayWorkday(cursor) ? 60 : 0)));
       const overlapStart = cursor > regularStartAt ? cursor : regularStartAt;
       const overlapEnd = segmentEnd < regularEndAt ? segmentEnd : regularEndAt;
       const regularMinutes = Math.max(
@@ -135,4 +137,15 @@ export function calculateTaskHoursByDate(
   }
 
   return byDate;
+}
+
+export function summarizeDailyWorkHours(
+  days: ReadonlyArray<{ date: Date; baseHours: number; overtimeHours: number }>,
+  deductLunch: boolean,
+) {
+  return days.reduce((totals, day) => ({
+    baseHours: totals.baseHours + applyWeekdayLunchDeduction(day.baseHours, day.date, deductLunch),
+    overtimeHours: totals.overtimeHours + day.overtimeHours,
+    workDays: totals.workDays + (day.baseHours > 0 || day.overtimeHours > 0 ? 1 : 0),
+  }), { baseHours: 0, overtimeHours: 0, workDays: 0 });
 }

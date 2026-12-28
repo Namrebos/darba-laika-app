@@ -1,6 +1,6 @@
 'use client'
 
-import { applyWeekdayLunchDeduction } from "./utils"
+import { summarizeDailyWorkHours } from "./utils"
 
 type DayData = {
   baseHours: number
@@ -10,12 +10,6 @@ type DayData = {
 type Props = {
   data?: Record<string, DayData>
   deductWeekdayLunch?: boolean
-}
-
-type Totals = {
-  baseHours: number
-  overtimeHours: number
-  workDays: number
 }
 
 function hoursToHM(hours: number) {
@@ -72,29 +66,13 @@ export default function MonthlySummary({
 }: Props) {
   const safeData = data ?? {}
 
-  const totals: Totals = Object.entries(safeData).reduce<Totals>(
-    (acc, [dateKey, day]) => {
-      const recordedBaseHours = day.baseHours ?? 0
-      const overtimeHours = day.overtimeHours ?? 0
-      const hasWorkday = recordedBaseHours > 0 || overtimeHours > 0
-      const date = new Date(`${dateKey}T12:00:00`)
-      const baseHours = applyWeekdayLunchDeduction(
-        recordedBaseHours,
-        date,
-        deductWeekdayLunch,
-      )
-
-      return {
-        baseHours: acc.baseHours + baseHours,
-        overtimeHours: acc.overtimeHours + overtimeHours,
-        workDays: acc.workDays + (hasWorkday ? 1 : 0),
-      }
-    },
-    {
-      baseHours: 0,
-      overtimeHours: 0,
-      workDays: 0,
-    }
+  const totals = summarizeDailyWorkHours(
+    Object.entries(safeData).map(([dateKey, day]) => ({
+      date: new Date(`${dateKey}T12:00:00`),
+      baseHours: day.baseHours ?? 0,
+      overtimeHours: day.overtimeHours ?? 0,
+    })),
+    deductWeekdayLunch,
   )
 
   const grandTotal = totals.baseHours + totals.overtimeHours
