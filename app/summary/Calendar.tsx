@@ -13,6 +13,7 @@ import {
   startOfWeek,
 } from "date-fns";
 import { Aldrich } from "next/font/google";
+import { isLatviaHoliday, isPreHolidayWorkday } from "./workCalendar";
 
 const dateFont = Aldrich({
   subsets: ["latin"],
@@ -141,87 +142,6 @@ function resolveColoredParts(
 
 function getColorClass(color: "blue" | "red") {
   return color === "blue" ? "bg-blue-500" : "bg-red-500";
-}
-
-function getEasterSunday(year: number) {
-  const a = year % 19;
-  const b = Math.floor(year / 100);
-  const c = year % 100;
-  const d = Math.floor(b / 4);
-  const e = b % 4;
-  const f = Math.floor((b + 8) / 25);
-  const g = Math.floor((b - f + 1) / 3);
-  const h = (19 * a + b - d - g + 15) % 30;
-  const i = Math.floor(c / 4);
-  const k = c % 4;
-  const l = (32 + 2 * e + 2 * i - h - k) % 7;
-  const m = Math.floor((a + 11 * h + 22 * l) / 451);
-  const month = Math.floor((h + l - 7 * m + 114) / 31);
-  const day = ((h + l - 7 * m + 114) % 31) + 1;
-
-  return new Date(year, month - 1, day);
-}
-
-function isSameDate(a: Date, b: Date) {
-  return (
-    a.getFullYear() === b.getFullYear() &&
-    a.getMonth() === b.getMonth() &&
-    a.getDate() === b.getDate()
-  );
-}
-
-function getSecondSundayOfMay(year: number) {
-  const date = new Date(year, 4, 1);
-  const firstSundayOffset = (7 - date.getDay()) % 7;
-  const firstSunday = 1 + firstSundayOffset;
-  const secondSunday = firstSunday + 7;
-  return new Date(year, 4, secondSunday);
-}
-
-function getPentecostSunday(year: number) {
-  const easter = getEasterSunday(year);
-  const result = new Date(easter);
-  result.setDate(result.getDate() + 49);
-  return result;
-}
-
-function isLatviaHoliday(date: Date) {
-  const year = date.getFullYear();
-  const month = date.getMonth() + 1;
-  const day = date.getDate();
-
-  const fixedHolidays = new Set([
-    "1-1",
-    "5-1",
-    "5-4",
-    "6-23",
-    "6-24",
-    "11-18",
-    "12-24",
-    "12-25",
-    "12-26",
-    "12-31",
-  ]);
-
-  if (fixedHolidays.has(`${month}-${day}`)) return true;
-
-  const easterSunday = getEasterSunday(year);
-  const goodFriday = new Date(easterSunday);
-  goodFriday.setDate(goodFriday.getDate() - 2);
-
-  const easterMonday = new Date(easterSunday);
-  easterMonday.setDate(easterMonday.getDate() + 1);
-
-  const mothersDay = getSecondSundayOfMay(year);
-  const pentecostSunday = getPentecostSunday(year);
-
-  return (
-    isSameDate(date, goodFriday) ||
-    isSameDate(date, easterSunday) ||
-    isSameDate(date, easterMonday) ||
-    isSameDate(date, mothersDay) ||
-    isSameDate(date, pentecostSunday)
-  );
 }
 
 function formatHourLabel(hour: number) {
@@ -376,11 +296,11 @@ function CalendarDayCell({
         <div className="flex justify-start">
           <Flask
             workSegments={workSegments}
-            isWeekendDay={weekendDay}
+            isWeekendDay={weekendDay || holiday}
             isCurrentMonth={isCurrentMonth}
             isToday={isToday}
             regularStartHour={regularStartHour}
-            regularEndHour={regularEndHour}
+            regularEndHour={isPreHolidayWorkday(day) ? Math.max(regularStartHour, regularEndHour - 1) : regularEndHour}
           />
         </div>
 
