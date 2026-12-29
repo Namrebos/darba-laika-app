@@ -203,7 +203,19 @@ export default function CalculatorsPage() {
       setAuthUserId(authData.user.id);
       setIsAdmin(profile.role === "admin");
       setUsers(availableUsers);
-      setSelectedUserId(availableUsers[0]?.id || "");
+      const storageKey = `calculators-selected-user:${authData.user.id}`;
+      let savedUserId = "";
+      try {
+        savedUserId = window.localStorage.getItem(storageKey) || "";
+      } catch {
+        // The calculator remains usable when browser storage is unavailable.
+      }
+      const initialUserId = availableUsers.some((user) => user.id === savedUserId)
+        ? savedUserId
+        : availableUsers.some((user) => user.id === authData.user.id)
+          ? authData.user.id
+          : availableUsers[0]?.id || "";
+      setSelectedUserId(initialUserId);
       setAllowed(true);
     }
 
@@ -456,7 +468,18 @@ export default function CalculatorsPage() {
           <select
             value={selectedUserId}
             disabled={savingRates}
-            onChange={(event) => setSelectedUserId(event.target.value)}
+            onChange={(event) => {
+              const userId = event.target.value;
+              if (!users.some((user) => user.id === userId)) return;
+              setSelectedUserId(userId);
+              if (authUserId) {
+                try {
+                  window.localStorage.setItem(`calculators-selected-user:${authUserId}`, userId);
+                } catch {
+                  // Selection still works for the current page.
+                }
+              }
+            }}
             className="block w-full min-w-0 max-w-full rounded border border-zinc-300 bg-white px-2 py-2 text-base dark:border-zinc-600 dark:bg-zinc-800 sm:px-3"
           >
             {users.map((user) => (
