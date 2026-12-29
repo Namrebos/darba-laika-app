@@ -567,7 +567,7 @@ export default function CalculatorsPage() {
           <table className="w-full min-w-[48rem] table-fixed border-separate border-spacing-0 text-sm lg:min-w-0">
             <thead>
               <tr>
-                {["Norma", "Pamatstundas", "Virsstundas", "Alga", "Ofic. Neto", "Izmaksa"].map((heading) => (
+                {["Norma", "Pamatstundas", "Virsstundas", "Alga (Neto)", "Ofic. Neto", "Izmaksa"].map((heading) => (
                   <th scope="col" key={heading} className={columnHeader}>{heading}</th>
                 ))}
               </tr>
